@@ -74,69 +74,83 @@ audit() {   # audit <n> [path]    the last n entries of the audit log, one per l
 }
 good()    { printf '  %s✔ %s%s\n' "$GREEN" "$*" "$OFF"; }
 wrong()   { printf '  %s✘ %s%s\n' "$RED" "$*" "$OFF"; }
-worked()  { if (( CODE == 0 )); then good "$1"; else wrong "unexpected: exit code $CODE"; fi; }
-refused() { if (( CODE != 0 )); then good "$1"; else wrong "unexpected: this command had to fail"; fi; }
+missing() { wrong "expected, but not seen: $1"; }
+# A green line needs a proof: the exit code, and words that the command printed.
+# So a command that fails for another reason than the expected one is red.
+says()    { plain | grep -E -- "$1" >/dev/null; }
+worked()  { if (( CODE == 0 )) && says "$2"; then good "$1"; else missing "$1"; fi; }   # <text> <pattern>
+refused() { if (( CODE != 0 )) && says "$2"; then good "$1"; else missing "$1"; fi; }   # <text> <pattern>
 
 # ── the steps ─────────────────────────────────────────────────────
 step1() {
   run make status
   key '^(Seal Type|Sealed|Total Shares|Threshold|Version|Storage Type)'
+  worked "Vault is open. After a restart it takes three of the five key shares" '^Sealed +false'
   run docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}'
-  good "three containers, reachable from this machine only (127.0.0.1)"
+  local rows; rows="$(plain | grep '^vault')"
+  if [[ "$(grep -c ' 127\.0\.0\.1:' <<< "$rows")" == 3 && "$rows" != *0.0.0.0* && "$rows" != *"[::]"* ]]; then
+    good "three containers, reachable from this machine only (127.0.0.1)"
+  else missing "three containers, reachable from this machine only"; fi
 }
 step2() {
   run make tf-insecure
   key 'right there|"password":'
-  good "the usual way: the password is now in a file on the disk"
+  worked "the usual way: the password is now in a file on the disk" 'right there'
   run make tf-insecure-clean
+  worked "that file is gone again" '^shredded'
 }
 step3() {
   run make tf-plan
   key 'ephemeral\..*(Opening complete|Closing complete)|^Plan:|No changes'
+  worked "Vault made a database login for this one run, and Terraform kept no copy" 'Closing complete'
   run make tf-apply
   key 'ephemeral\..*(Opening complete|Closing complete)|Apply complete'
+  worked "the same for the apply, with a second login" 'Apply complete'
   run make tf-state
-  worked "no password and no private key in the state file"
+  worked "no password and no private key in the state file" '^clean'
   run docker exec vault-lab-postgres psql -U postgres -d appdb -c \
     "SELECT rolname, rolvaliduntil FROM pg_roles WHERE rolname LIKE 'v-approle%' ORDER BY 2 DESC LIMIT 2"
-  worked "Vault created these two logins for the two commands above. They stop working after one hour"
+  worked "Vault created these two logins for the two commands above. They stop working after one hour" '^\(2 rows\)'
 }
 step4() {
   run make tf-deny
   key 'Code: 403|permission denied|^PASS'
-  worked "Vault refuses: Terraform's policy does not contain this path"
+  worked "Vault refuses: Terraform's policy does not contain this path" 'Code: 403'
 }
 step5() {
   run make ansible-run
   key 'approle logins|become password  :|private key      :|on disk       :|^vault-lab-ssh-target +: ok'
-  worked "one login, two secrets, nothing left on this machine"
+  worked "one login, two secrets, nothing left on this machine" 'on disk +: nothing'
 }
 step6() {
   run make rotate
   key 'the stored hash CHANGED|now holds the NEW hash|status --porcelain is EMPTY|^vault-lab-ssh-target +: ok'
+  worked "Vault and the server moved to the new password" 'now holds the NEW hash'
   run git status --short --branch
-  worked "Vault and the server moved to the new password, and no file changed"
+  if [[ -z "$(git status --porcelain)" ]]; then good "not one file of the project changed"; else missing "no changed file"; fi
 }
 step7() {
   run make strand-demo
   key 'neither N nor N-1'
+  worked "this server now has a password that Vault does not know" 'neither N nor N-1'
   run make ansible-run
   key 'accepts neither|^vault-lab-ssh-target +: ok' 3
-  refused "the run stops and says how to recover. It does not guess."
+  refused "the run stops and says how to recover. It does not guess." 'accepts neither'
   run make strand-recover
   key 'StartedAt moved|passwordless sudo is back'
+  worked "a restart opens the server again, without the lost password" 'passwordless sudo is back'
   run make ansible-run
   key '^vault-lab-ssh-target +: ok'
-  worked "the server is back on the current password"
+  worked "the server is back on the current password" '^vault-lab-ssh-target .*failed=0'
 }
 step8() {
   local ask=./scripts/incident-response.sh   # "make incident" asks all eight questions
   run "$ask" --lines 250 reads secret/data/ansible/become
   audit 5 secret/data/ansible/become
-  good "who read the sudo password, and when. The log never holds the password itself"
+  worked "who read the sudo password, and when. The log never holds the password itself" 'ansible-policy'
   run "$ask" --lines 250 denials
   audit 5
-  worked "the refused requests are there too, with the one of step 4"
+  worked "the refused requests are there too, with the one of step 4" 'secret/data/ssh/deploy'
 }
 step9() {
   local file=notes.txt
@@ -147,15 +161,18 @@ step9() {
   # A made-up token, new each time, with the shape of a real one.
   printf 'vault_token = "hvs.%s"\n' "$(openssl rand -base64 120 | tr -dc 'A-Za-z0-9' | cut -c1-96)" > "$file"
   git add "$file"
+  # Git wants a name before it asks the hooks. This commit never enters the history.
+  git config user.email >/dev/null ||
+    export GIT_AUTHOR_NAME=demo GIT_COMMITTER_NAME=demo GIT_AUTHOR_EMAIL=demo@localhost GIT_COMMITTER_EMAIL=demo@localhost
   run git commit -m "add my notes"
   key 'hardcoded secrets|leaks found|RuleID'
-  refused "the commit is blocked before the token enters the history"
+  refused "the commit is blocked before the token enters the history" 'leaks found'
   git restore --staged "$file" 2>/dev/null; rm -f "$file"; NOTE=""
 }
 step10() {
   run make verify-all
   key 'verify-phase[1-4]\.sh exited|[0-9]+ passed +[0-9]+ failed|EVERYTHING VERIFIED'
-  worked "every phase verified again, the refusals included"
+  worked "every phase verified again, the refusals included" 'EVERYTHING VERIFIED'
 }
 
 # ── before the demo ───────────────────────────────────────────────
