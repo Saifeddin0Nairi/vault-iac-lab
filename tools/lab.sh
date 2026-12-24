@@ -7,6 +7,7 @@
 #   ./tools/lab.sh week2       Terraform: AppRole login, one-hour database login
 #   ./tools/lab.sh week3       Ansible: SSH key and sudo password at run time
 #   ./tools/lab.sh week4.1     rotate the sudo password
+#   ./tools/lab.sh week4.2     rotate the SSH key, close the window, strand a host
 #   ./tools/lab.sh all         everything above
 #
 # GitHub Actions runs it after every push. Each step is a make target or a
@@ -77,6 +78,14 @@ says() {    # says <name> <text> <command...>         must succeed and print <te
   (( RC == 0 )) || stop "$name" "exit code $RC"
   grep -Fq -- "$text" "$LOG" || stop "$name" "the output does not say: $text"
   pass "$name" "$*" "$text"
+}
+
+must_fail() {   # must_fail <name> <text> <command...>   must be refused, and say why
+  local name="$1" text="$2"; shift 2
+  run "$name" "$@"
+  (( RC != 0 )) || stop "$name" "it succeeded, and it has to be refused"
+  grep -Fq -- "$text" "$LOG" || stop "$name" "it failed, but the output does not say: $text"
+  pass "$name" "$*" "refused, as designed"
 }
 
 gate() {    # gate <passed> <failed>                  make verify-all, with the exact count
@@ -174,7 +183,22 @@ week4.1() {
   step rotate-plan   make rotate-plan
   step rotate        make rotate
   unchanged
-  step verify-phase4 make verify4
+  no_leak
+}
+
+week4.2() {
+  stage week4.2 "Week 4.2: a new SSH key, and a host left behind"
+  load_env
+  step rotate-keys-plan make rotate-keys-plan
+  step rotate-keys      make rotate-keys        # replaces the SSH host
+  unchanged
+  step close-window     make close-window       # measures, destroys nothing
+  step close-window-yes make close-window-yes   # destroys the old password version
+  step strand-demo      make strand-demo        # breaks the host on purpose
+  must_fail ansible-stranded "Neither password opens sudo" make ansible-run
+  step strand-recover   make strand-recover
+  step ansible-run      make ansible-run
+  step rotate-again     make rotate
   gate 59 0
   no_leak
 }
@@ -185,6 +209,7 @@ case "${1:-}" in
   week2) week2 ;;
   week3) week3 ;;
   week4.1) week4.1 ;;
-  all) checks; week1; week2; week3; week4.1 ;;
+  week4.2) week4.2 ;;
+  all) checks; week1; week2; week3; week4.1; week4.2 ;;
   *) sed -n '/^#   \.\/tools/s/^#   //p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

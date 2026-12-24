@@ -81,6 +81,9 @@ jobs:
       - name: "Week 4.1: a new sudo password, the same code"
         run: ./tools/lab.sh week4.1
 
+      - name: "Week 4.2: a new SSH key, and a host left behind"
+        run: ./tools/lab.sh week4.2
+
       # 6. Evidence: the output of every step, kept even when a step fails.
       #    It is scanned first, because anyone who can read the run can download it.
       - name: Scan the evidence for secrets

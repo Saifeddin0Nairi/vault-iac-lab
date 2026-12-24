@@ -14,7 +14,7 @@
 #   F  PHASE 2            delegates to verify-phase2.sh   (CHECK 4 must fail)
 #   G  git hygiene        no secret ever entered the index
 #   H  PHASE 3            delegates to verify-phase3.sh   (CHECK 2 must fail)
-#   I  PHASE 4            delegates to verify-phase4.sh   (CHECK 3 must fail)
+#   I  PHASE 4            delegates to verify-phase4.sh   (CHECKs 3 and 6 must fail)
 #
 # Usage:
 #   ./scripts/verify-all.sh            everything (needs Docker + a Vault token)
@@ -184,6 +184,7 @@ EXPECTED_FILES=(
   "vault/postgres-init.sql" "vault/tf-policy.hcl"
   "scripts/rotate-and-verify.sh" "scripts/verify-phase4.sh"
   "docs/phase4-rotation.md"
+  "scripts/strand-demo.sh"
 )
 
 section_repo() {

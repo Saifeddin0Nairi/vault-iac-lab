@@ -20,6 +20,38 @@
 #   the WSL checklist now commits BEFORE it rotates, as CHECK 0 requires.
 # Amended locally by fix-phase41-revc.sh on 2026-12-24T13:48:07+00:00:
 #   the verify-all help string now names four phases. Help text only.
+# Amended locally by patch-42-common-lib.sh on 2026-12-24T13:48:07+00:00:
+#   scripts/lib/common.sh gained the PHASE 4.2 keypair and window helpers.
+# Amended locally by install-42-files.sh on 2026-12-24T13:48:08+00:00:
+#   scripts/strand-demo.sh added. 47 tracked files -> 48.
+# Amended locally by patch-42-rotate-and-verify.sh on 2026-12-24T13:48:09+00:00:
+#   scripts/rotate-and-verify.sh gained --keys and --close-window.
+# Amended locally by patch-42-verify-phase4.sh on 2026-12-24T13:48:10+00:00:
+#   scripts/verify-phase4.sh gained CHECKs 4, 5 and 6. 1-3 unchanged.
+# Amended locally by patch-42-makefile.sh on 2026-12-24T13:48:10+00:00:
+#   Makefile gained rotate-keys, close-window and the strand targets.
+# Amended locally by patch-42-verify-all.sh on 2026-12-24T13:48:11+00:00:
+#   EXPECTED_FILES 47 -> 48. No new section: I already covers Phase 4.
+# Amended locally by patch-42-threat-model.sh on 2026-12-24T13:48:11+00:00:
+#   docs/threat-model.md gained rows 36-38 and one accepted weakness.
+# Amended locally by patch-42-docs.sh on 2026-12-24T13:48:11+00:00:
+#   docs/phase4-rotation.md gained sections 4-7; marker moved to 4.3.
+# Amended locally by fix-42-reva.sh on 2026-12-24T13:48:11+00:00:
+#   section 6.1 records the measured ephemeral type list. 6.3 unchanged.
+# Amended locally by fix-42-revb.sh on 2026-12-24T13:48:11+00:00:
+#   docs/threat-model.md row 39 - the saved Terraform plan file.
+# Amended locally by fix-42-revc.sh on 2026-12-24T13:48:12+00:00:
+#   key-path step and check numbering. Become path byte-identical.
+# Amended locally by fix-42-revd.sh on 2026-12-24T13:48:12+00:00:
+#   sections 4.1, 6.1 and 7.5 record the first real rotation.
+# Amended locally by fix-42-reve.sh on 2026-12-24T13:48:13+00:00:
+#   the rotation-audit block names its tail window instead of implying none.
+# Amended locally by fix-42-revf.sh on 2026-12-24T13:48:13+00:00:
+#   nopasswd_count returned "0\n0" on a hardened host. strand-demo could not run.
+# Amended locally by fix-42-revg.sh on 2026-12-24T13:48:13+00:00:
+#   section 5.4 carries the real stranded-host failure, not a prediction.
+# Amended locally by fix-42-revh.sh on 2026-12-24T13:48:13+00:00:
+#   section 7.4 commits and tags BEFORE the gate. It had it backwards.
 # Amended by hand on 2026-12-24, during the December 2026 rebuild:
 #   neutral wording in the write-ups; no fact, number or command changed.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
@@ -28,7 +60,7 @@
 788634d61ad00b0bdc6605f03d8775246c4a8966e7e65994e7cd7ed7b9774e2d  .gitleaks.toml
 87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
 e4ee69369b8c6fec38c909d1576f9e914b73a863f4f1fa5dea45640b75990fb9  .pre-commit-config.yaml
-1b4f1b31676617cbaf39ff391dd562a855fbdd2c609bb32a10617d8b4edf5801  Makefile
+090f4bc9ee0a00904e4717bbf17be4d29c8eb256de95ca7ccdc9f1bba5f659d0  Makefile
 777fb262d3d6b568135b451472cc7b6e9fa3ea03201d836dc1e65fc7af76a877  README.md
 f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
 433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
@@ -40,17 +72,17 @@ a89abb98cb86238f487a89e0f6a2c1d313d39725f212334da88cc0c570da3fb5  ansible/playbo
 1fd13bdbecde581f0636ccd2c9e93d9371382c07050718ae24bd75dd6222bf81  docs/phase1-vault-approle.md
 987ec529c5bffbd1baa149fcb1ce7347ba25406ba3f0541ef1347606de0b964b  docs/phase2-terraform-vault.md
 bb21393e1e4495e88ba399c986e60fd24d8c17b7c132429b5a4284b5e51387ad  docs/phase3-ansible-vault.md
-ab91c3a7c84795442a289d121edd10174165a7bd25f76338e0a11ccff655bafe  docs/threat-model.md
+5d4f8557ec7b8c255ca1a16631862889f55cb1cc7c042ba3d7e440f0b12f1788  docs/threat-model.md
 089a4585e1e9a7e6d6812f35a57d83099d54784154577cc8ec0f555c255df9d0  scripts/00-install-prereqs.sh
 dd49b73b18705c8263dc710f2e33c8b2f67eb24e0ad2e38cd55c00ebbe5183a1  scripts/ansible-approle-env.sh
 cefe67dc07cc704c57d44db7a2b132a764799b19bfa6e8a3664dff3b352db74a  scripts/bootstrap.sh
 d0e8c0e5112b7a6497092b8fc18e3a2fe29b5c294f32ea4ef05ccefed6c56c19  scripts/configure-phase2.sh
 f5a645fd97c9124fe465e8eebc9fe6d342efcc0ff2edef46cb0d5362ab8bb2a6  scripts/configure-phase3.sh
 c229e868b80698325ee83f47c5a776d11e6def0c9f0fac12eb63d8b74dba0c45  scripts/configure.sh
-8978449947f0d3b2cb8428d9c460ebb0ef89ffbebc7f25140f677ab6aedac22b  scripts/lib/common.sh
+78f93a36a4c281adc9bbce18558716ef16292e7055ebae508a607b6935f917be  scripts/lib/common.sh
 ec21a5a95cb1f2d2f140b6ea4edbbcb70f9a9fddf1d57cd02b3a896800051221  scripts/teardown.sh
 15ba3e443c32e427f8da8b3c57175d13826681d0ab414070b81a51ecceba79d0  scripts/tf-approle-env.sh
-eba9a18cdc54e6c3a11f48c2be38ff7c8c860750a7f47447fcd48f4e9c25a6fc  scripts/verify-all.sh
+a755a1f190023f8ccf952433a93540417f151df48803c3434a091fea042a7044  scripts/verify-all.sh
 23c538554f151025dedda87ba0945e3259bcb062a4f650a219ac647ae42d376d  scripts/verify-phase1.sh
 b1c214bc269741e4ab5303d9bffd0036569987790191952c865473590be623ca  scripts/verify-phase2.sh
 4bedadd1fa060c38ce3b617ed7673ee535ce3c90e5eea2d5b9d3343ff101d37b  scripts/verify-phase3.sh
@@ -66,6 +98,7 @@ a27444f9cd8a00290293b1ee5c42e6b98b708cc4c5dc7d3b45d9a421db3d12cb  vault/ansible-
 5c37e7ed668c2669f3c7cd232a3a071980a7a3ce81d162a169ee999ecceb6130  vault/docker-compose.yml
 d63be049ca0e561789f60f11fa398f84db8626c3f3068a727c7703e2f403b5da  vault/postgres-init.sql
 77ff53b711072351854e3030ffaebb8658451570cbe842588e3e6f55c490e613  vault/tf-policy.hcl
-c7634d464b7302e457c334fdfbb650f7e8b4f0dd30b9209f9a95e876a81480fb  scripts/rotate-and-verify.sh
-13ea6c9baa489e5e911612d2c1669a77050021a2c2ddb3f4fc1c0032c0d48cfd  scripts/verify-phase4.sh
-b2fcde5ceb0d2fde4353d45b6729bb567dcd27ec0b873ab60b4a1f951aef6ca6  docs/phase4-rotation.md
+7bc10c9ca0c4f6ead3fe92b1e95552ad03756fd9d2da7b950a2d90b339b0586f  scripts/rotate-and-verify.sh
+84f548a66caefdfb1d6f4fa081d001ec7563d37098f05f09061b1dc1425ede6c  scripts/verify-phase4.sh
+277cfe15d1f9273be1f5dcde79ecb17c5ef308fcb663c03a9ba00e8d5ed90471  docs/phase4-rotation.md
+1a4853b4902336c08d0fa2f3f6b6247345b0660654fbdf146fdd4fa967ef0197  scripts/strand-demo.sh

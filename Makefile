@@ -6,7 +6,9 @@ SHELL := /usr/bin/env bash
 .PHONY: help prereqs up dev bootstrap resume configure verify rotate status logs seal down clean-hooks hooks scan \
         configure2 verify2 verify-all verify-static psql tf-init tf-plan tf-apply tf-destroy tf-deny tf-insecure tf-insecure-clean tf-state tf-leases tf-clean-leases \
         configure3 verify3 ansible-deps ansible-run ansible-check ansible-lookup ansible-deny ansible-leak ansible-leak-clean ansible-agent-stop ansible-facts \
-        rotate-plan rotate-keys-vault-only verify4
+        rotate-plan rotate-keys-vault-only verify4 \
+        rotate-keys rotate-keys-plan close-window close-window-yes \
+        strand-demo strand-recover strand-status
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z0-9_/.-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -54,17 +56,17 @@ verify:  ## Phase 1 checks — the third MUST fail
 rotate:  ## THE ROTATION: rotate the become password and drive Ansible through the window
 	./scripts/rotate-and-verify.sh
 
-rotate-keys-vault-only:  ## STEPS 1+2 OF A KEY ROTATION ONLY. No host is touched. See docs section 2.
+rotate-keys-vault-only:  ## STEPS 1+2 OF A KEY ROTATION ONLY. No host is touched. See docs section 4.
 	@echo "This writes a NEW secret/db/creds and a NEW secret/ssh/deploy into Vault."
 	@echo "It does NOT install the new public key on vault-lab-ssh-target, so from"
 	@echo "the moment it finishes, Ansible cannot log in to that host at all."
-	@echo "Delivering the key is Phase 4.2. Read docs/phase4-rotation.md section 2 first."
+	@echo "Delivering the key is what 'make rotate-keys' does. Read docs section 4 first."
 	@echo
 	./scripts/configure.sh --rotate
 	./scripts/configure-phase2.sh
 	@echo
-	@echo "Vault now holds a keypair no host accepts. Until 4.2 ships the push, the"
-	@echo "recovery is to rebuild the target so it takes the new key:"
+	@echo "Vault now holds a keypair no host accepts. Since 4.2 the supported route"
+	@echo "is make rotate-keys, which does the three steps below in order and proves each:"
 	@echo "    make tf-plan  then  make tf-apply       (this REPLACES the container)"
 	@echo "    ssh-keygen -R '[127.0.0.1]:2222' -f ~/.vault-lab/known_hosts"
 	@echo "    source ./scripts/ansible-approle-env.sh  then  make ansible-run"
@@ -186,8 +188,55 @@ verify3:  ## Phase 3 checks — CHECK 2 MUST fail
 rotate-plan:  ## Print the rotation plan and the BEFORE table. Changes nothing.
 	./scripts/rotate-and-verify.sh --dry-run
 
-verify4:  ## Phase 4 checks - CHECK 3 MUST fail
+verify4:  ## Phase 4 checks - CHECKs 3 and 6 MUST fail
 	./scripts/verify-phase4.sh
+
+# -- 4.2: the SSH keypair -------------------------------------------
+#
+# READ docs/phase4-rotation.md section 4 BEFORE running rotate-keys. It
+# REPLACES vault-lab-ssh-target, because PUBLIC_KEY is an element of
+# docker_container.env and env is ForceNew on kreuzwerker/docker. There
+# is no in-place path. The replacement destroys /config, python3, the
+# hardened sudoers, the deploy password, the Phase 3 stamp and the SSH
+# HOST KEYS; step 6 of the script puts every one of them back in one run.
+#
+# It also rewrites secret/db/creds, because configure.sh --rotate does
+# both in one call and has no flag for one.
+
+rotate-keys-plan:  ## Print the KEY rotation plan and the BEFORE table. Changes nothing.
+	./scripts/rotate-and-verify.sh --keys --dry-run
+
+rotate-keys:  ## THE KEY ROTATION. REPLACES the target container. Read docs section 4 first.
+	./scripts/rotate-and-verify.sh --keys
+
+# -- 4.2: closing the rotation window -------------------------------
+#
+# Two targets on purpose. The first measures every consumer and prints
+# the destroy command; the second actually destroys. `vault kv destroy`
+# cannot be undone - undelete only works on a soft delete - so the
+# irreversible half needs its own name that you have to type.
+
+close-window:  ## Measure every consumer against version N. Destroys NOTHING.
+	./scripts/rotate-and-verify.sh --close-window
+
+close-window-yes:  ## IRREVERSIBLE: destroy version N-1 of the become password.
+	./scripts/rotate-and-verify.sh --close-window --yes
+
+# -- 4.2: the host outside the window -------------------------------
+#
+# strand-demo BREAKS THE LAB ON PURPOSE and the failure it produces is a
+# deliverable, not a defect. strand-recover is the out-of-band half only:
+# it restarts the container and stops, because break-glass and "automation
+# resumes" are two different things and collapsing them hides the lesson.
+
+strand-status:  ## Measure the target against Vault: version, digests, sudoers, stamp.
+	./scripts/strand-demo.sh --status
+
+strand-demo:  ## BREAKS THE LAB: strand the target outside the rotation window.
+	./scripts/strand-demo.sh --strand
+
+strand-recover:  ## Break-glass only: docker restart. Then re-run make ansible-run.
+	./scripts/strand-demo.sh --recover
 
 # ══ The gate ══════════════════════════════════════════════════════
 

@@ -388,3 +388,108 @@ target_stamp_configured_at() {
 audit_tail() {
   compose exec -T vault sh -c "tail -n ${1:-2000} /vault/logs/audit.log" 2>/dev/null
 }
+
+# ══════════════════════════════════════════════════════════════════
+# PHASE 4.2 - the SSH keypair, and closing the window
+# ══════════════════════════════════════════════════════════════════
+
+# ── Vault-side names ──────────────────────────────────────────────
+# Reused verbatim by scripts/rotate-and-verify.sh, scripts/verify-phase4.sh
+# and scripts/strand-demo.sh. They already appear as literals in
+# vault/tf-policy.hcl, vault/ansible-policy.hcl, scripts/configure.sh and
+# terraform/deny-demo/main.tf; these constants exist so the SHELL side has
+# one spelling, not four.
+VAULT_SSH_PRIV_PATH="secret/ssh/deploy"
+VAULT_SSH_PRIV_DATA_PATH="secret/data/ssh/deploy"
+VAULT_SSH_PUB_PATH="secret/ssh/deploy-pub"
+VAULT_SSH_PUB_DATA_PATH="secret/data/ssh/deploy-pub"
+
+# The STATIC database secret. Not database/creds/terraform, which is
+# dynamic and rotates itself. This one is consumed by exactly one thing -
+# terraform/insecure-demo, the deliberate leak - and it is not separable
+# from the keypair, because configure.sh --rotate rewrites both in one
+# call and has no flag to do only one.
+VAULT_DB_STATIC_PATH="secret/db/creds"
+
+# ── fingerprints, from PUBLIC key material only ───────────────────
+# Reads an OpenSSH PUBLIC key from stdin and prints its SHA256
+# fingerprint. Nothing else. The whole reason this lab splits the keypair
+# across two Vault paths is so that the half that gets handled casually is
+# the half that is published to the world by design.
+#
+# DO NOT feed this the private_key field. It would work - ssh-keygen -l
+# accepts a private key - and it would put key material on a pipe inside a
+# script whose output is screenshotted. Compare public halves; the private
+# half is proven by the SSH login in verify-phase3.sh CHECK 5.
+ssh_fingerprint_of() {
+  local pub
+  pub="$(cat)"
+  [[ -n "$pub" ]] || return 0
+  printf '%s\n' "$pub" | ssh-keygen -lf /dev/stdin 2>/dev/null | awk '{print $2}'
+}
+
+# The fingerprint of the public_key field stored at a KV path. Works for
+# both secret/ssh/deploy (which stores private_key AND public_key) and
+# secret/ssh/deploy-pub (which stores only public_key), so the two can be
+# compared without either side reading the private half.
+vault_pub_fingerprint() {
+  vault kv get -field=public_key "$1" 2>/dev/null | ssh_fingerprint_of
+}
+
+# ── did Terraform REPLACE the container, or just update it? ───────
+# Identity, not a timestamp. StartedAt moves on a restart too, and a
+# restart and a replacement need opposite responses: a restart is repaired
+# by re-running the play, a replacement additionally invalidates the host
+# key and needs ssh-keygen -R. A container ID changes ONLY on replacement.
+target_container_id() { docker inspect -f '{{.Id}}' "$SSH_TARGET_CONTAINER" 2>/dev/null; }
+
+# The public key Terraform actually pushed, read back out of the running
+# container's environment. This is the far end of the wire that starts at
+# secret/ssh/deploy-pub and passes through docker_container.env, so
+# comparing it against Vault proves the push ARRIVED rather than that the
+# apply exited 0.
+#
+# It is also the reason USER_PASSWORD is not in that list: everything here
+# is visible to anyone in the docker group and is written to
+# terraform.tfstate. A public key belongs here. A password does not.
+target_public_key_env() {
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SSH_TARGET_CONTAINER" 2>/dev/null \
+    | sed -n 's/^PUBLIC_KEY=//p' | head -1
+}
+
+# What sshd will actually accept. The env var above is what Terraform
+# asked for; this is what the image's init script did with it. They can
+# differ - that is exactly the failure mode a rotation introduces - and
+# the path is a property of the IMAGE, so both candidates are tried and a
+# miss is reported softly rather than failed.
+target_authorized_keys() {
+  target_exec sh -c \
+    "cat /config/.ssh/authorized_keys 2>/dev/null; cat /home/${SSH_TARGET_USER}/.ssh/authorized_keys 2>/dev/null" \
+    2>/dev/null
+}
+
+# Any field of /etc/vault-lab-phase3.stamp. target_stamp_configured_at
+# keeps its own 4.1 helper because docs and check numbers cite it; this is
+# the general form, used for deploy_public_key.
+target_stamp_field() {
+  target_exec sh -c "sed -n 's/^$1 *= *//p' $PHASE3_STAMP" 2>/dev/null | tr -d '\r\n'
+}
+
+# ── who holds a COPY of the become password? ──────────────────────
+# Closing a rotation window destroys version N-1 irreversibly, so the
+# question "is every consumer on N?" has to be answered by MEASUREMENT,
+# and the first half of a measurement is knowing what to measure. The
+# inventory is the authority: a host in ssh_targets holds a copy of the
+# become password in its own /etc/shadow.
+#
+# Prints nothing if ansible-inventory is unavailable or the group is
+# empty. A caller that gets nothing back must NOT assume "no consumers" -
+# it must assume "unknown", and refuse to destroy. See the --close-window
+# path in scripts/rotate-and-verify.sh.
+become_consumer_hosts() {
+  local inv="$REPO_ROOT/ansible/inventory/inventory.ini"
+  command -v ansible-inventory >/dev/null 2>&1 || return 0
+  [[ -f "$inv" ]] || return 0
+  ansible-inventory -i "$inv" --list 2>/dev/null \
+    | jq -r '.ssh_targets.hosts[]? // empty' 2>/dev/null
+}

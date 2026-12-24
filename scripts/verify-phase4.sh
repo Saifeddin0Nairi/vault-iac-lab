@@ -2,14 +2,17 @@
 # ══════════════════════════════════════════════════════════════════
 # scripts/verify-phase4.sh
 #
-# PHASE 4.1. Three checks. CHECK 3 MUST FAIL — that failure is the
+# PHASE 4.1 + 4.2. Six checks. CHECK 3 and CHECK 6 MUST FAIL — that failure is the
 # deliverable.
 #
 #   CHECK 1  secret/ansible/become has been rotated, and the target took it
 #   CHECK 2  the proof of that is FRESH — the stamp describes THIS container
 #   CHECK 3  the CONSUMER cannot rewrite its own credential          -> 403
+#   CHECK 4  the keypair rotated and is still ONE source of truth
+#   CHECK 5  the rotation window: open, closed, and safe to close?
+#   CHECK 6  TERRAFORM cannot read the ROTATED private key           -> 403
 #
-# Exit 0 only if all three behave as specified.
+# Exit 0 only if all six behave as specified.
 # Requires: source ~/.vault-lab/env.sh
 #
 # ── HOW 4.2 AND 4.3 EXTEND THIS FILE ──────────────────────────────
@@ -50,7 +53,7 @@ trap cleanup EXIT
 
 usage() {
   cat <<'USAGE'
-verify-phase4.sh — the become-password rotation, proven.
+verify-phase4.sh — the rotation, proven: become password, keypair, window.
 
   ./scripts/verify-phase4.sh
   ./scripts/verify-phase4.sh --help
@@ -267,9 +270,24 @@ show_audit() {
     | tail -n 4 | sed 's/^/    /' \
     || warn "could not read the audit log"
   printf '\n'
-  info "one line per SUCCESSFUL rotation, and the policies field says WHO. The"
-  info "operator writes this path; ansible-policy never appears on a create or"
-  info "an update that went through."
+  # A tail is a WINDOW, not a history. This caption used to end at
+  # "one line per SUCCESSFUL rotation" and that quietly became false as
+  # the log grew - the create of v1 scrolled past 4000 entries somewhere
+  # between 2026-08-24 and 2026-08-25, and the block went from three
+  # lines to two with nothing to say it had. Name the bound.
+  local _rot_ver _rot_scanned
+  _rot_ver="$(kv_version "$VAULT_BECOME_PATH")"
+  _rot_scanned="$(audit_tail 4000 | wc -l | tr -d " ")"
+  info "one line per successful rotation THAT IS STILL IN THIS WINDOW, and the"
+  info "policies field says WHO. The operator writes this path; ansible-policy"
+  info "never appears on a create or an update that went through."
+  info ""
+  info "KV metadata says the current version is ${_rot_ver:-?}. Count the lines above:"
+  info "fewer than ${_rot_ver:-N} means the WINDOW is the limit and not the history."
+  info "audit_tail read the last ${_rot_scanned} entries, and a busy lab pushes older"
+  info "ones past that. A rotation count taken from a tail is a LOWER BOUND and it"
+  info "shrinks as the log grows - the wrong direction to be wrong in. The authority"
+  info "on how many versions exist is:  vault kv metadata get $VAULT_BECOME_PATH"
   info ""
   info "A DENIED write is excluded here on purpose and shows up in the next"
   info "block instead. Read the two as a pair: this one answers what HAPPENED,"
@@ -292,6 +310,318 @@ show_audit() {
   printf '\n'
 }
 
+# ==================================================================
+# PHASE 4.2 - CHECKS 4, 5 and 6
+#
+# Appended through the contract 4.1 wrote into this file: functions go
+# ABOVE the APPEND POINT marker, names go on the END of the CHECKS array,
+# numbers are assigned at run time by check_header. CHECK 3 is still
+# CHECK 3, which is what docs/phase4-rotation.md and the report cite.
+# ==================================================================
+
+# ── CHECK 4 ───────────────────────────────────────────────────────
+# Everything read here is a PUBLIC key or a version number. The private
+# half is never fetched by this script at all - it is proven separately,
+# by the SSH login in verify-phase3.sh CHECK 5, which is the only proof
+# that does not require handling it.
+check_keypair_is_one_source_of_truth() {
+  check_header "the keypair rotated, and it is still ONE source of truth"
+
+  if ! command -v ssh-keygen >/dev/null 2>&1; then
+    fail "ssh-keygen is not installed - CHECK 4 cannot fingerprint anything"
+    info "install it:  sudo apt-get install -y openssh-client"
+    printf '\n'; return
+  fi
+
+  local vp vpub fp_priv fp_pub fp_host fp_stamp auth
+  vp="$(kv_version "$VAULT_SSH_PRIV_PATH")"
+  vpub="$(kv_version "$VAULT_SSH_PUB_PATH")"
+  info "$(printf '%-40s %s' "$VAULT_SSH_PRIV_PATH version" "${vp:-<unreadable>}")"
+  info "$(printf '%-40s %s' "$VAULT_SSH_PUB_PATH version" "${vpub:-<unreadable>}")"
+
+  if [[ -z "$vp" ]]; then
+    fail "cannot read the version of $VAULT_SSH_PRIV_PATH"
+    printf '\n'; return
+  fi
+  if (( vp >= 2 )); then
+    pass "the keypair has been rotated at least once (v${vp})"
+  else
+    fail "still at version 1 - the keypair has never been rotated"
+    info "this is Phase 4.2's deliverable. Read the runbook FIRST - it replaces"
+    info "the target container - then:"
+    info "    make rotate-keys-plan     the plan, changing nothing"
+    info "    make rotate-keys          the rotation"
+  fi
+
+  # Read as the ANSIBLE AppRole, not as the operator. A positive read
+  # proven with a root token proves what root can do.
+  fp_priv="$(VAULT_TOKEN="$ANS_TOKEN" vault kv get -field=public_key "$VAULT_SSH_PRIV_PATH" 2>/dev/null | ssh_fingerprint_of)"
+  fp_pub="$(VAULT_TOKEN="$ANS_TOKEN" vault kv get -field=public_key "$VAULT_SSH_PUB_PATH" 2>/dev/null | ssh_fingerprint_of)"
+  fp_host="$(target_public_key_env | ssh_fingerprint_of)"
+  fp_stamp="$(target_stamp_field deploy_public_key | ssh_fingerprint_of)"
+
+  printf '\n'
+  info "$(printf '%-40s %s' "$VAULT_SSH_PRIV_PATH  public half" "${fp_priv:-<unreadable>}")"
+  info "$(printf '%-40s %s' "$VAULT_SSH_PUB_PATH" "${fp_pub:-<unreadable>}")"
+  info "$(printf '%-40s %s' "container PUBLIC_KEY (docker inspect)" "${fp_host:-<unreadable>}")"
+  info "$(printf '%-40s %s' "stamp deploy_public_key" "${fp_stamp:-<absent>}")"
+  printf '\n'
+
+  if [[ -n "$fp_priv" && "$fp_priv" == "$fp_pub" ]]; then
+    pass "the two Vault paths hold the same key - ONE source of truth survived the rotation"
+    info "Terraform may read only the public path; Ansible reads both. Splitting the"
+    info "keypair costs nothing until a rotation, and then it is what lets one write"
+    info "reach both consumers."
+  else
+    fail "the two Vault paths DISAGREE - the keypair has drifted"
+    info "repair:  ./scripts/configure-phase2.sh"
+  fi
+
+  if ! ssh_target_running; then
+    fail "container $SSH_TARGET_CONTAINER is not running - the host half of CHECK 4 cannot be completed"
+    info "Terraform owns it:  make tf-plan && make tf-apply && make tf-clean-leases"
+    printf '\n'; return
+  fi
+
+  if [[ -n "$fp_host" && "$fp_host" == "$fp_pub" ]]; then
+    pass "the running container holds that key - the push ARRIVED"
+    info "read back out of docker inspect, not out of terraform apply's exit code."
+    info "An apply that exits 0 says Terraform is satisfied; this says the host is."
+  else
+    fail "the container is NOT on the current public key"
+    info "  container : ${fp_host:-<unreadable>}"
+    info "  vault     : ${fp_pub:-<unreadable>}"
+    info "fix:  make tf-plan && make tf-apply && make tf-clean-leases"
+    info "then, because the container will have been REPLACED:"
+    info "    ssh-keygen -R '[$SSH_TARGET_ADDR]:$SSH_TARGET_PORT' -f $LAB_KNOWN_HOSTS"
+    info "    source ./scripts/ansible-approle-env.sh && make ansible-run"
+  fi
+
+  if [[ -n "$fp_stamp" && "$fp_stamp" == "$fp_pub" ]]; then
+    pass "the stamp PLAY 2 wrote names this same key - the play ran AFTER the rotation"
+  else
+    fail "the stamp names ${fp_stamp:-<absent>}, not ${fp_pub:-<unknown>}"
+    info "PLAY 2 has not run since the key changed:"
+    info "    source ./scripts/ansible-approle-env.sh && make ansible-run"
+  fi
+
+  # What sshd will actually accept. The path is a property of the image,
+  # so a miss is reported and never failed.
+  auth="$(target_authorized_keys)"
+  if [[ -z "$auth" ]]; then
+    info "authorized_keys: not at /config/.ssh or /home/$SSH_TARGET_USER/.ssh on this image"
+    info "  (informational. The SSH login in verify-phase3.sh CHECK 5 is the real proof.)"
+  elif printf '%s\n' "$auth" | ssh_fingerprint_of | grep -F "${fp_pub:-__none__}" >/dev/null; then
+    pass "the key sshd will accept fingerprints to the key Vault holds"
+  else
+    info "authorized_keys does not fingerprint to ${fp_pub:-<unknown>} - look:"
+    info "    docker exec $SSH_TARGET_CONTAINER cat /config/.ssh/authorized_keys"
+  fi
+  printf '\n'
+}
+
+# ── CHECK 5 ───────────────────────────────────────────────────────
+# The window's state, and whether it can be closed - measured, not
+# assumed. CHECK 1 already fails if THIS host is behind; CHECK 5 answers
+# a different question: is it safe to destroy version N-1 for good?
+check_rotation_window_state() {
+  check_header "the rotation window: open, closed, and whether it may be closed"
+
+  local v prev state vhash vd hosts host shadow sd
+  local total=0 on_n=0 behind=0 unknown=0
+
+  v="$(kv_version "$VAULT_BECOME_PATH")"
+  if [[ -z "$v" ]]; then
+    fail "cannot read the version of $VAULT_BECOME_PATH"
+    printf '\n'; return
+  fi
+  info "current version : v$v"
+
+  if (( v < 2 )); then
+    pass "only one version has ever existed - there is no window to close"
+    printf '\n'; return
+  fi
+
+  prev=$(( v - 1 ))
+  state="$(kv_version_destroyed "$VAULT_BECOME_PATH" "$prev")"
+  case "$state" in
+    false)  info "version v$prev  : READABLE - the window is OPEN" ;;
+    true)   info "version v$prev  : destroyed - the window is CLOSED" ;;
+    absent) info "version v$prev  : not in the history" ;;
+    *)      info "version v$prev  : $state" ;;
+  esac
+  printf '\n'
+
+  vhash="$(vault kv get -field=password_hash "$VAULT_BECOME_PATH" 2>/dev/null | tr -d '\n')"
+  vd="$(printf '%s' "$vhash" | digest16)"
+  vhash=""
+  info "vault password_hash sha256[0:16] : $vd"
+  printf '\n'
+
+  # Every host that holds a COPY of this password, from the inventory.
+  # An empty answer is UNKNOWN, never "no consumers".
+  mapfile -t hosts < <(become_consumer_hosts)
+  if (( ${#hosts[@]} == 0 )); then
+    fail "could not enumerate the consumers of $VAULT_BECOME_PATH"
+    info "    ansible-inventory -i ansible/inventory/inventory.ini --list | jq '.ssh_targets'"
+    info "Without that list there is no measurement, and without a measurement the"
+    info "window must stay open."
+    printf '\n'; return
+  fi
+
+  printf '    %-28s %-18s %s\n' "CONSUMER" "shadow sha256[0:16]" "VERDICT"
+  printf '    %-28s %-18s %s\n' "----------------------------" "------------------" "-------"
+  for host in "${hosts[@]}"; do
+    total=$(( total + 1 ))
+    if [[ "$host" == "$SSH_TARGET_CONTAINER" ]] && ssh_target_running; then
+      shadow="$(target_shadow_field)"
+      sd="$(printf '%s' "$shadow" | digest16)"
+      shadow=""
+      if [[ -n "$sd" && "$sd" == "$vd" ]]; then
+        printf '    %-28s %-18s %s\n' "$host" "$sd" "on N"
+        on_n=$(( on_n + 1 ))
+      else
+        printf '    %-28s %-18s %s\n' "$host" "${sd:-<unreadable>}" "NOT on N"
+        behind=$(( behind + 1 ))
+      fi
+    else
+      printf '    %-28s %-18s %s\n' "$host" "-" "UNINSPECTABLE"
+      unknown=$(( unknown + 1 ))
+    fi
+  done
+  printf '\n'
+  info "$total consumer(s): $on_n on N, $behind behind, $unknown uninspectable"
+  printf '\n'
+
+  if [[ "$state" == "true" || "$state" == "absent" ]]; then
+    if (( behind > 0 || unknown > 0 )); then
+      fail "the window is CLOSED and $(( behind + unknown )) consumer(s) are not proven to be on v$v"
+      info "that host is STRANDED: it holds a password Vault no longer remembers, and"
+      info "no automation in this lab can reach it. Recovery is out of band only -"
+      info "./scripts/strand-demo.sh --recover, or in production the console."
+    else
+      pass "the window is CLOSED and every consumer is proven to be on v$v"
+      info "v$prev's ciphertext is gone. Nothing holding read on the data path can"
+      info "fetch a retired credential any more - threat-model row 31, closed."
+    fi
+    printf '\n'; return
+  fi
+
+  if (( behind > 0 )); then
+    pass "the window is OPEN and $behind consumer(s) are still on an older version"
+    info "this is the window DOING ITS JOB, not a defect. Deliver, then re-measure:"
+    info "    source ./scripts/ansible-approle-env.sh && make ansible-run"
+    info "Do NOT close it while this line reads anything other than 0."
+  elif (( unknown > 0 )); then
+    pass "the window is OPEN, and $unknown consumer(s) cannot be inspected from here"
+    info "an uninspectable consumer is not a caught-up consumer. Leave it open, or"
+    info "soft-DELETE v$prev (reversible with vault kv undelete) and wait one full"
+    info "change window before destroying anything."
+  else
+    pass "the window is OPEN and EVERY consumer is proven to be on v$v"
+    info "it is safe to close, and closing it is a deliberate operator action:"
+    info "    ./scripts/rotate-and-verify.sh --close-window          measure only"
+    info "    ./scripts/rotate-and-verify.sh --close-window --yes    destroy v$prev"
+    info "ansible-policy has no capability on secret/destroy/${VAULT_BECOME_KV}, so the"
+    info "consumer cannot do this to itself. See the capabilities block below."
+  fi
+  printf '\n'
+}
+
+# ── CHECK 6 - MUST FAIL ───────────────────────────────────────────
+# A different denial from CHECK 3 in every axis that matters:
+#
+#            identity     verb    path                        HTTP
+#   CHECK 3  ansible      WRITE   secret/data/ansible/become  PUT  403
+#   CHECK 6  terraform    READ    secret/data/ssh/deploy      GET  403
+#
+# CHECK 3 proves a consumer cannot rewrite its own credential. CHECK 6
+# proves the split of the KEYPAIR still holds after the keypair has been
+# replaced - that the rotation moved the value the policy allows, and did
+# not widen the policy.
+_terraform_denial_body() {
+  local tok="$1" caps caps_meta fp out code
+
+  info "Phase 1 CHECK 3 and Phase 2 CHECK 4 proved this denial before any"
+  info "rotation. Repeating it AFTER one is not redundancy: a rotation is the"
+  info "moment a policy is most likely to be widened by accident, because"
+  info "somebody had to touch the paths to make the new value flow."
+  printf '\n'
+
+  # The contrast first. The same identity, the same mount, one character
+  # of difference in the path.
+  fp="$(VAULT_TOKEN="$tok" vault kv get -field=public_key "$VAULT_SSH_PUB_PATH" 2>/dev/null | ssh_fingerprint_of)"
+  if [[ -n "$fp" ]]; then
+    pass "terraform CAN read $VAULT_SSH_PUB_PATH  ->  $fp"
+    info "that is the key it installed on the host. It is meant to have this."
+  else
+    fail "terraform cannot read the PUBLIC half either - tf-policy is too NARROW"
+    info "every plan will fail. Re-apply it:  ./scripts/configure-phase2.sh"
+  fi
+  printf '\n'
+
+  # Ask the policy engine BEFORE the read. sys/capabilities-self changes
+  # nothing. If the answer is not exactly "deny" the read might SUCCEED,
+  # and a successful read here puts a PRIVATE KEY on the terminal and in
+  # the scrollback of whatever is recording the demo.
+  caps="$(VAULT_TOKEN="$tok" vault token capabilities "$VAULT_SSH_PRIV_DATA_PATH" 2>/dev/null || echo '?')"
+  caps_meta="$(VAULT_TOKEN="$tok" vault token capabilities "secret/metadata/ssh/deploy" 2>/dev/null || echo '?')"
+  info "terraform capabilities on $VAULT_SSH_PRIV_DATA_PATH : $caps"
+  info "terraform capabilities on secret/metadata/ssh/deploy  : $caps_meta"
+  info "deny on the metadata path too: Terraform cannot even learn that the"
+  info "private key HAS a version history, let alone read one."
+  printf '\n'
+
+  if [[ "$caps" != "deny" ]]; then
+    fail "expected exactly 'deny'. NOT attempting the read - it might SUCCEED."
+    info "a must-fail test that prints a private key when it does not fail is a"
+    info "worse outcome than no test. Fix vault/tf-policy.hcl, re-apply it with"
+    info "./scripts/configure.sh, then re-run this."
+    return
+  fi
+
+  out="$(VAULT_TOKEN="$tok" vault kv get "$VAULT_SSH_PRIV_PATH" 2>&1)"; code=$?
+  printf '%s\n' "$out" | sed 's/^/    /'
+  info "exit code: $code"
+
+  if (( code == 0 )); then
+    fail "LEAST PRIVILEGE IS BROKEN - the terraform token READ the private key."
+    fail "Treat the key as compromised. Rotate it, and fix the policy first:"
+    info "    vault policy read tf-policy"
+    info "    ./scripts/configure.sh    then    make rotate-keys"
+  elif printf '%s' "$out" | grep 'permission denied' >/dev/null; then
+    pass "denied with 403 permission denied - the keypair is still split after the rotation"
+    info "the same denial through Terraform itself:  make tf-deny"
+    info "and the audit line it just wrote is a SIEM rule: a machine identity"
+    info "reaching for a credential that belongs to a different machine identity."
+  else
+    fail "the read failed, but NOT with 'permission denied'. Read the error above:"
+    info "that is a connectivity or path problem, not a policy proof."
+  fi
+}
+
+check_terraform_still_denied() {
+  check_header "TERRAFORM reads the ROTATED private key  (MUST FAIL)"
+
+  # Minted and revoked inside this function so that main() and cleanup()
+  # from 4.1 are not touched. The wrapper always revokes, whichever
+  # branch the body returns from.
+  local tf_token=""
+  tf_token="$(login_as terraform 2>/dev/null)"
+  if [[ -z "$tf_token" ]]; then
+    fail "terraform AppRole login failed - the denial cannot be measured from the"
+    fail "denied identity's own point of view, and measuring it from the operator's"
+    fail "would prove nothing."
+    info "check:  vault read auth/approle/role/terraform"
+    info "secret_id_num_uses=1, so a stale SecretID in your shell is not the cause."
+    printf '\n'; return
+  fi
+
+  _terraform_denial_body "$tf_token"
+
+  VAULT_TOKEN="$tf_token" vault token revoke -self >/dev/null 2>&1
+  printf '\n'
+}
 # ══════════════════════════════════════════════════════════════════
 # the check list
 #
@@ -303,6 +633,9 @@ CHECKS=(
   check_rotation_landed
   check_proof_is_fresh
   check_consumer_cannot_write
+  check_keypair_is_one_source_of_truth
+  check_rotation_window_state
+  check_terraform_still_denied
 )
 # END APPEND POINT
 # ══════════════════════════════════════════════════════════════════
@@ -340,9 +673,9 @@ main() {
   show_audit
 
   if (( RC == 0 )); then
-    banner "PHASE 4.1 VERIFIED — rotated, delivered, fresh, and the consumer still cannot write"
+    banner "PHASE 4.2 VERIFIED — become and keypair rotated, delivered, fresh, and both denials hold"
   else
-    banner "PHASE 4.1 FAILED — see FAIL lines above"
+    banner "PHASE 4.2 FAILED — see FAIL lines above"
   fi
   return $RC
 }
