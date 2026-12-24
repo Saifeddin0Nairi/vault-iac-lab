@@ -8,11 +8,13 @@ SHELL := /usr/bin/env bash
         configure3 verify3 ansible-deps ansible-run ansible-check ansible-lookup ansible-deny ansible-leak ansible-leak-clean ansible-agent-stop ansible-facts \
         rotate-plan rotate-keys-vault-only verify4 \
         rotate-keys rotate-keys-plan close-window close-window-yes \
-        strand-demo strand-recover strand-status
+        strand-demo strand-recover strand-status \
+        configure-operator operator-probe operator-audit-probe revoke-root revoke-root-yes \
+        recover-root incident tf-plan-check
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z0-9_/.-]+:.*?## .*$$' $(MAKEFILE_LIST) \
-	 | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+	 | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
 # ══ Phase 1 ═══════════════════════════════════════════════════════
 
@@ -77,7 +79,11 @@ status:  ## Vault seal status
 logs:  ## Tail the Vault server log
 	cd vault && docker compose --profile prod logs -f --tail=50 vault
 
-seal:  ## Re-seal Vault (needs 3 shares to bring it back)
+seal:  ## Re-seal Vault. NEEDS ROOT since 4.3 (sys/seal is sudo-protected).
+	@echo "sys/seal is a sudo-protected path and operator-policy grants no sudo."
+	@echo "As the operator this returns 403. Two ways to get a sealed Vault:"
+	@echo "  cd vault && docker compose --profile prod stop vault   # comes back sealed"
+	@echo "  make recover-root                                      # the ceremony"
 	vault operator seal
 
 down:  ## Destroy containers, volumes and key material
@@ -237,6 +243,43 @@ strand-demo:  ## BREAKS THE LAB: strand the target outside the rotation window.
 
 strand-recover:  ## Break-glass only: docker restart. Then re-run make ansible-run.
 	./scripts/strand-demo.sh --recover
+# == Phase 4.3: the operator identity ==============================
+#
+# Everything above has run as the bootstrap ROOT token since Phase 1.
+# These five targets replace it with a named, scoped, expiring human
+# identity and then kill root - IN THAT ORDER, and the order is the
+# whole exercise. Read docs/phase4-rotation.md section 8 first.
+#
+# revoke-root and revoke-root-yes are two targets for the same reason
+# close-window and close-window-yes are: the measuring one and the
+# irreversible one must not share a name.
+
+configure-operator:  ## Create the operator identity. NEEDS THE ROOT TOKEN.
+	./scripts/configure-operator.sh
+
+operator-probe:  ## Print what the operator can and CANNOT do. Read the deny column.
+	./scripts/configure-operator.sh --probe
+
+operator-audit-probe:  ## MEASURE whether sys/audit needs sudo on this build. Needs root.
+	./scripts/configure-operator.sh --probe-audit
+
+revoke-root:  ## Check the operator works and print what revocation costs. Revokes NOTHING.
+	./scripts/configure-operator.sh --revoke-root
+
+revoke-root-yes:  ## KILL the bootstrap root token. Prove the operator FIRST.
+	./scripts/configure-operator.sh --revoke-root --yes
+
+recover-root:  ## The 3am ceremony: a new root token from 3 of 5 shares. Prints only.
+	./scripts/configure-operator.sh --recovery
+
+incident:  ## The audit log, asked all eight incident questions at once.
+	./scripts/incident-response.sh all
+	@echo
+	@echo "one question at a time, and the two measurements:"
+	@echo "    ./scripts/incident-response.sh --help"
+	@echo "    ./scripts/incident-response.sh reads secret/data/ansible/become"
+	@echo "    ./scripts/incident-response.sh kv-version-probe"
+
 
 # ══ The gate ══════════════════════════════════════════════════════
 
@@ -287,6 +330,31 @@ tf-clean-leases:  ## Revoke every dynamic DB credential. Run after EVERY plan/ap
 	@cd vault && docker compose --profile prod exec -T postgres psql -U postgres -d appdb -tAc \
 	  "SELECT count(*) FROM pg_roles WHERE rolname LIKE 'v-approle%'" \
 	  | xargs -I{} echo "leftover database logins: {}   (0 is correct)"
+
+# The PLAN file, not the state file. Every non-ephemeral input Terraform
+# resolved is in terraform/tfplan in the clear - threat-model row 39 - and
+# until 4.3 the only thing standing between it and a commit was .gitignore.
+# This is the third layer, and the one that looks INSIDE the artefact.
+#
+# vault_role_id IS expected here, in the clear. That is the finding, not a
+# failure: a RoleID is a low-sensitivity identifier by design and this repo
+# stages it on disk deliberately. vault_secret_id must be ABSENT - it is an
+# ephemeral input and Terraform never writes it to a plan. If it appears,
+# something changed in the provider or in terraform/main.tf, and the right
+# response is to rotate it, not to widen this check.
+tf-plan-check:  ## Look INSIDE terraform/tfplan. vault_secret_id must be absent.
+	@test -f terraform/tfplan || { echo "no terraform/tfplan - run: make tf-plan"; exit 1; }
+	@echo "-- inputs Terraform resolved into terraform/tfplan --"
+	@terraform -chdir=terraform show -json tfplan \
+	  | jq -r '(.variables // {}) | to_entries[] | "  \(.key)"'
+	@echo
+	@if terraform -chdir=terraform show -json tfplan \
+	     | jq -e '(.variables // {}) | has("vault_secret_id")' >/dev/null; then \
+	   echo "LEAK - vault_secret_id IS in terraform/tfplan. Rotate it."; exit 1; \
+	 else \
+	   echo "clean - vault_secret_id is not in the plan file"; \
+	   echo "vault_role_id is, in the clear, and that is threat-model row 39."; \
+	 fi
 
 tf-state:  ## Grep the real state for anything secret. Must print nothing.
 	@grep -Eo '"(password|private_key)"[[:space:]]*:[[:space:]]*"[^"]+"' \

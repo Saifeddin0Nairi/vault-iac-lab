@@ -8,6 +8,7 @@
 #   ./tools/lab.sh week3       Ansible: SSH key and sudo password at run time
 #   ./tools/lab.sh week4.1     rotate the sudo password
 #   ./tools/lab.sh week4.2     rotate the SSH key, close the window, strand a host
+#   ./tools/lab.sh week4.3     named operator, root token revoked, final gate
 #   ./tools/lab.sh all         everything above
 #
 # GitHub Actions runs it after every push. Each step is a make target or a
@@ -152,6 +153,7 @@ week2() {
   says insecure-demo    "it is right there" make tf-insecure   # the usual way: password in the state file
   step insecure-clean   make tf-insecure-clean
   step terraform-plan   make tf-plan
+  says plan-file        "vault_secret_id is not in the plan file" make tf-plan-check
   step terraform-apply  make tf-apply
   says state-file       "clean" make tf-state
   says database-logins  "leftover database logins: 0" make tf-clean-leases
@@ -199,8 +201,52 @@ week4.2() {
   step strand-recover   make strand-recover
   step ansible-run      make ansible-run
   step rotate-again     make rotate
-  gate 59 0
   no_leak
+}
+
+week4.3() {
+  # The operator's password is typed at a hidden prompt and never stored. No
+  # one can type on GitHub's machine, so there the stage runs inside a small
+  # terminal that answers with a random password kept in memory.
+  if [[ -n "${GITHUB_ACTIONS:-}" && -z "${OPERATOR_TTY:-}" ]]; then
+    OPERATOR_TTY=1 python3 tools/operator-tty.py ./tools/lab.sh week4.3
+    return
+  fi
+  stage week4.3 "Week 4.3: a named operator, and no more root token"
+  load_env
+  step configure-operator   make configure-operator
+  step operator-audit-probe make operator-audit-probe
+  operator_login
+  step operator-probe       make operator-probe
+
+  # The whole lab once more, this time without the root token.
+  step as-operator-configure        make configure
+  step as-operator-configure-phase2 make configure2
+  step as-operator-configure-phase3 make configure3
+  step as-operator-rotate-keys-plan make rotate-keys-plan
+  step as-operator-close-window     make close-window
+  step as-operator-rotate           make rotate
+  gate 59 1                        # one check stays red until root is revoked
+
+  step back-to-root    make resume
+  load_env
+  step revoke-root     make revoke-root         # measures, revokes nothing
+  step revoke-root-yes make revoke-root-yes
+  operator_login
+  step verify-phase4   make verify4
+  step resume          make resume              # Vault still opens without root
+  operator_login
+  must_fail audit-list "permission denied" vault audit list
+  step incident        make incident
+  step version-probe   ./scripts/incident-response.sh kv-version-probe
+  unchanged
+  gate 60 0
+  no_leak
+}
+
+operator_login() {
+  step operator-login bash -c 'source ./scripts/operator-env.sh'
+  load_env
 }
 
 case "${1:-}" in
@@ -210,6 +256,7 @@ case "${1:-}" in
   week3) week3 ;;
   week4.1) week4.1 ;;
   week4.2) week4.2 ;;
-  all) checks; week1; week2; week3; week4.1; week4.2 ;;
+  week4.3) week4.3 ;;
+  all) checks; week1; week2; week3; week4.1; week4.2; week4.3 ;;
   *) sed -n '/^#   \.\/tools/s/^#   //p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

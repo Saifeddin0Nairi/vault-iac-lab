@@ -384,25 +384,77 @@ show_capabilities() {
 
 show_audit() {
   hr; printf '  Audit trail — how many times did Ansible authenticate?\n'; hr
-  compose exec -T vault sh -c 'tail -n 600 /vault/logs/audit.log' 2>/dev/null \
-    | jq -c 'select(.type=="response" and .request.path=="auth/approle/login")
+  # ASSIGN FIRST, VALIDATE THE VALUE. Three traps live in the pipeline
+  # this replaces, and all three were invisible:
+  #
+  #   1. `grep` exits 1 when it matches nothing. Under `pipefail` that
+  #      failed the whole pipeline and fired the `|| warn "could not read
+  #      the audit log"` branch - so "no ansible logins in this window"
+  #      printed as "the audit log is unreadable".
+  #   2. the select had no error filter, so a REFUSED login counted as an
+  #      authentication. Same defect 4.1 shipped in the rotation block.
+  #   3. `|| true` and not `|| printf '0'`: the fallback must write
+  #      NOTHING, or it appends a second value to output the failed
+  #      command already produced.
+  local _logins _scanned
+  _scanned="$(audit_tail 600 | wc -l | tr -d ' ')"
+  [[ "$_scanned" =~ ^[0-9]+$ ]] || _scanned=""
+  _logins="$(audit_tail 600 \
+    | jq -c 'select(.type=="response"
+                    and .request.path=="auth/approle/login"
+                    and ((.error // "") == ""))
              | {time, policies: .response.auth.policies}' 2>/dev/null \
-    | grep -i 'ansible-policy' | tail -n 5 | sed 's/^/    /' \
-    || warn "could not read the audit log — is the file audit device enabled?"
+    | grep -F 'ansible-policy' | tail -n 5 || true)"
+
+  if [[ -n "$_logins" ]]; then
+    printf '%s\n' "$_logins" | sed 's/^/    /'
+  elif [[ -z "$_scanned" || "$_scanned" == "0" ]]; then
+    warn "could not read the audit log - is the vault container running?"
+  else
+    info "no ansible-policy login in the last ${_scanned} audit entries."
+  fi
+
   printf '\n'
   info "ONE login per ansible-playbook run. verify-phase1.sh, verify-phase2.sh and"
   info "this script each mint one of their own, and make ansible-run sources the"
   info "helper again inside the recipe - so correlate by time with what you ran."
   info "Two within a second of each other from a SINGLE play is the real warning"
   info "sign: a Vault lookup is being re-evaluated. See docs section 5."
+  info ""
+  # A tail is a WINDOW, not a history. Same caption shape verify-phase4.sh
+  # already carries - copied, not reinvented, so there is one story about
+  # this and not two.
+  info "WINDOW: audit_tail read the last ${_scanned:-?} entries. Anything older has"
+  info "scrolled out of this query and is still in the file. A login count taken"
+  info "from a tail is a LOWER BOUND and it SHRINKS as the log grows - the wrong"
+  info "direction to be wrong in. Deeper:"
+  info "    ./scripts/incident-response.sh --lines 8000 logins"
+  info ""
+  info "A DENIED login is excluded here on purpose and shows up in the next block"
+  info "instead. Read the two as a pair: this one answers what HAPPENED, that one"
+  info "answers what was ATTEMPTED."
   printf '\n'
 
   hr; printf '  Audit trail — the denial CHECK 2 just produced\n'; hr
-  compose exec -T vault sh -c 'tail -n 200 /vault/logs/audit.log' 2>/dev/null \
-    | jq -c 'select(.type=="response" and .error != null and (.request.path|test("ansible/become")))
+  # `(.error // "") != ""` and NOT `.error != null`. Vault writes "" for a
+  # successful request in some records, and "" is not null - so the old
+  # form could list a SUCCESS as a denial. Both blocks normalise the same
+  # way now, in opposite directions.
+  local _denials
+  _denials="$(audit_tail 200 \
+    | jq -c 'select(.type=="response"
+                    and ((.error // "") != "")
+                    and (.request.path|test("ansible/become")))
              | {time, path: .request.path, policies: .auth.policies, error}' 2>/dev/null \
-    | tail -n 1 | sed 's/^/    /' \
-    || warn "could not read the audit log"
+    | tail -n 1 || true)"
+
+  if [[ -n "$_denials" ]]; then
+    printf '%s\n' "$_denials" | sed 's/^/    /'
+  else
+    info "no denial on an ansible/become path in the last 200 audit entries."
+    info "CHECK 2 above should have just produced one. If this is empty and CHECK 2"
+    info "passed, the window is the limit, not the history."
+  fi
   printf '\n'
   info "that JSON line is your SIEM rule: a machine identity reaching outside its scope."
   printf '\n'

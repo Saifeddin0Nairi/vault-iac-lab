@@ -71,6 +71,17 @@ require_cmd() {
         printf '    ssh-keygen: sudo apt-get install -y openssh-client\n' ;;
       openssl)
         printf '    openssl: sudo apt-get install -y openssl\n' ;;
+      ansible-playbook|ansible-galaxy|ansible-inventory)
+        # NOT a package name. `apt-get install ansible-playbook` fails, and
+        # Ubuntu 24.04's `ansible-core` is 2.16, which cannot install
+        # community.hashi_vault 7.x at all. pipx, and the venv name matters:
+        # `ansible` and `ansible-core` are different packages and pipx makes
+        # one venv per package. See docs/phase3-ansible-vault.md section 2.
+        printf '    %s: NOT an apt package. ansible-core >= 2.17 via pipx:\n' "$m"
+        printf '             pipx list | grep -E "package (ansible|ansible-core)"\n'
+        printf '             pipx install ansible-core && pipx inject ansible-core hvac\n'
+        printf '             # if pipx already lists "package ansible": pipx inject ansible hvac\n'
+        printf '             readlink -f ~/.local/bin/ansible   # which venv actually runs\n' ;;
       *)
         printf '    %-10s: sudo apt-get install -y %s\n' "$m" "$m" ;;
     esac
@@ -492,4 +503,118 @@ become_consumer_hosts() {
   [[ -f "$inv" ]] || return 0
   ansible-inventory -i "$inv" --list 2>/dev/null \
     | jq -r '.ssh_targets.hosts[]? // empty' 2>/dev/null
+}
+
+# ==================================================================
+# PHASE 4.3 - the operator identity, and an audit device you cannot list
+# ==================================================================
+
+# -- Vault-side names ----------------------------------------------
+# Reused verbatim by scripts/configure-operator.sh, scripts/operator-env.sh
+# and scripts/verify-phase4.sh. The policy NAME and the policy FILE are
+# separate constants because one is a Vault object and the other is a
+# path in this repo, and conflating them is how a policy gets applied
+# from a file nobody edited.
+OPERATOR_USERPASS_USER="${VAULT_OPERATOR_USER:-operator}"
+OPERATOR_POLICY="operator-policy"
+# Overridable, and not only for tidiness: patch-43-verify-all.sh proves
+# the new static check FAILS on a deliberately widened policy by pointing
+# this at a temporary copy. A check that has never been seen to fail is
+# not known to work, and an unconditional assignment here would make that
+# negative test impossible.
+OPERATOR_POLICY_FILE="${OPERATOR_POLICY_FILE:-$REPO_ROOT/vault/operator-policy.hcl}"
+
+# The audit device's mount name, without the trailing slash. `vault audit
+# list` shows it as "file/"; every sys/audit-hash/<device> call wants
+# "file". One spelling, not three.
+AUDIT_DEVICE="file"
+
+# -- one HCL parser, two consumers ---------------------------------
+# Emits <path><TAB><cap,cap,...>, one line per path block, in file order.
+# scripts/configure-operator.sh --probe and scripts/verify-phase4.sh
+# CHECK 7 both build their tables from this, so a table can never
+# describe a policy file it did not read.
+#
+# It is deliberately not a general HCL parser. It handles the one shape
+# this repo writes - `path "x" {` on its own line, `capabilities = [...]`
+# on its own line - and prints nothing for anything else, which shows up
+# immediately as a path count that disagrees with `grep -c "^path "`.
+policy_file_paths() {
+  awk '
+    /^path "/ {
+      p = $0
+      sub(/^path "/, "", p)
+      sub(/".*$/,   "", p)
+      next
+    }
+    /capabilities[[:space:]]*=/ {
+      if (p == "") next
+      c = $0
+      sub(/^[^[]*\[/, "", c)
+      sub(/\].*$/,    "", c)
+      gsub(/[" ]/,    "", c)
+      printf "%s\t%s\n", p, c
+      p = ""
+    }
+  ' "$1"
+}
+
+# -- the deliberate holes ------------------------------------------
+# HARDCODED, and NOT derived from vault/operator-policy.hcl. A list
+# derived from the policy file could never catch the policy file granting
+# one of these - it would simply grow a row and keep passing. This is the
+# independent assertion.
+#
+# Every entry is a capability the operator identity is deliberately
+# without, and each one is argued in the DELIBERATELY ABSENT block at the
+# end of vault/operator-policy.hcl. Two consumers assert this same list:
+# scripts/configure-operator.sh --probe and scripts/verify-phase4.sh
+# CHECK 7.
+operator_must_deny() {
+  cat <<'DENY'
+sys/audit
+sys/audit/file
+sys/audit-hash/file
+auth/token/create
+sys/seal
+sys/mounts/secret
+sys/auth/approle
+auth/userpass/users/operator
+sys/policies/acl/some-policy-that-does-not-exist
+secret/data/some/path/that/does/not/exist
+secret/destroy/ssh/deploy
+database/creds/terraform
+DENY
+}
+
+# -- is the audit device ALIVE? ------------------------------------
+# `vault audit list` needs sudo on sys/audit, and 4.3 refuses to grant
+# that - sudo there also carries `delete sys/audit/file`, which turns the
+# device off. So this asks a better question than "is it listed":
+#
+#   1. take a timestamp
+#   2. make one harmless authenticated request
+#   3. look for an entry NEWER than that timestamp
+#
+# A device that is enabled but not writing passes `vault audit list` and
+# fails this. auth/token/lookup-self is used because it always exists,
+# always succeeds with any valid token, and reads nothing.
+#
+# Second-granularity UTC, taken BEFORE the request, so the request's own
+# entry is always >= the marker. Vault's .time is RFC3339 in the same
+# lexical order, and the container shares the host clock.
+#
+#   0  a new entry appeared: the device is enabled AND writing
+#   1  no new entry: the device is not writing, or the log is unreadable
+#   2  the probe request itself failed - no token, sealed, or no API
+audit_device_live() {
+  local marker hit
+  marker="$(date -u +%Y-%m-%dT%H:%M:%S)"
+  vault token lookup >/dev/null 2>&1 || return 2
+  sleep 1
+  hit="$(audit_tail 60 \
+         | jq -r --arg t "$marker" \
+             'select(.request.path=="auth/token/lookup-self" and .time >= $t) | .time' \
+             2>/dev/null | tail -n 1)"
+  [[ -n "$hit" ]]
 }

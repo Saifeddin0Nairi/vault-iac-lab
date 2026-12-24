@@ -14,7 +14,7 @@
 #   F  PHASE 2            delegates to verify-phase2.sh   (CHECK 4 must fail)
 #   G  git hygiene        no secret ever entered the index
 #   H  PHASE 3            delegates to verify-phase3.sh   (CHECK 2 must fail)
-#   I  PHASE 4            delegates to verify-phase4.sh   (CHECKs 3 and 6 must fail)
+#   I  PHASE 4            delegates to verify-phase4.sh   (CHECKs 3 and 6 must fail; CHECK 8 fails until root is revoked)
 #
 # Usage:
 #   ./scripts/verify-all.sh            everything (needs Docker + a Vault token)
@@ -185,6 +185,10 @@ EXPECTED_FILES=(
   "scripts/rotate-and-verify.sh" "scripts/verify-phase4.sh"
   "docs/phase4-rotation.md"
   "scripts/strand-demo.sh"
+  "vault/operator-policy.hcl"
+  "scripts/configure-operator.sh"
+  "scripts/operator-env.sh"
+  "scripts/incident-response.sh"
 )
 
 section_repo() {
@@ -257,7 +261,46 @@ section_repo() {
       allclean=0
     fi
   done
-  (( allclean )) && good "no duplicate path blocks in either policy file"
+  (( allclean )) && good "no duplicate path blocks in any of the three policy files"
+
+  # PHASE 4.3. The operator policy is the only thing between a
+  # compromised laptop and every secret in this lab, and it is a FILE -
+  # so it can be checked here, with no Docker and no Vault, on `make
+  # verify-static`, straight after a merge. verify-phase4.sh CHECK 7
+  # asserts the same properties against the LIVE policy and needs a
+  # token; this one fires long before that.
+  local opf="$OPERATOR_POLICY_FILE" opbad=() opcaps
+  if [[ ! -f "$opf" ]]; then
+    bad "vault/operator-policy.hcl is missing - Phase 4.3 is not installed"
+  else
+    # grep -E ... >/dev/null on a FILE, never `grep -q` in a pipeline:
+    # grep -q exits on the first match and SIGPIPEs whatever feeds it.
+    # There is no upstream here, but the habit is the point.
+    if grep -E '^path "[^"]*\*' "$opf" >/dev/null; then
+      opbad+=("a wildcard path")
+    fi
+    if grep -E '^[[:space:]]*capabilities.*"sudo"' "$opf" >/dev/null; then
+      opbad+=("a sudo capability")
+    fi
+    if grep -E '^path "sys/audit' "$opf" >/dev/null; then
+      opbad+=("a grant on sys/audit - it could disable the audit device")
+    fi
+    if grep -E '^path "auth/token/create"' "$opf" >/dev/null; then
+      opbad+=("auth/token/create - it could mint a token carrying any policy")
+    fi
+    # Its grant on ITSELF must be exactly read. An identity that can
+    # rewrite its own policy has every capability, eventually.
+    opcaps="$(policy_file_paths "$opf" | awk -F'\t' '$1=="sys/policies/acl/operator-policy"{print $2}')"
+    if [[ "$opcaps" != "read" ]]; then
+      opbad+=("sys/policies/acl/operator-policy is [${opcaps:-absent}], must be exactly read")
+    fi
+
+    if (( ${#opbad[@]} == 0 )); then
+      good "operator-policy.hcl: no wildcard, no sudo, no sys/audit, no token minting, and it cannot rewrite itself"
+    else
+      bad "operator-policy.hcl is too wide: ${opbad[*]}"
+    fi
+  fi
 
   # The Phase 2 policy paths must actually be in the file on disk, not just
   # in the documentation.

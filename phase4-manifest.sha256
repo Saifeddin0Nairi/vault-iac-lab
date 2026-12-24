@@ -52,6 +52,63 @@
 #   section 5.4 carries the real stranded-host failure, not a prediction.
 # Amended locally by fix-42-revh.sh on 2026-12-24T13:48:13+00:00:
 #   section 7.4 commits and tags BEFORE the gate. It had it backwards.
+# Amended locally by patch-43-common-lib.sh on 2026-12-24T13:55:21+00:00:
+#   require_cmd ansible-playbook hint corrected; PHASE 4.3 block added
+#   (OPERATOR_* / AUDIT_DEVICE, policy_file_paths, operator_must_deny,
+#    audit_device_live)
+# Amended locally by install-43-files.sh on 2026-12-24T13:55:23+00:00:
+#   4 new Phase 4.3 files: operator-policy.hcl, configure-operator.sh,
+#   operator-env.sh, incident-response.sh
+# Amended locally by patch-43-bootstrap.sh on 2026-12-24T13:55:24+00:00:
+#   `make resume` now survives a revoked or scrubbed root token instead
+#   of unsealing and then dying before it writes env.sh
+# Amended locally by patch-43-configure.sh on 2026-12-24T13:55:24+00:00:
+#   step_audit gains a third state for an identity with no sudo on
+#   sys/audit, and probes the device behaviourally instead of listing it
+# Amended locally by patch-43-verify-phase4.sh on 2026-12-24T13:55:25+00:00:
+#   CHECKs 7 and 8 appended through the APPEND POINT contract.
+#   CHECK 8 FAILS until the bootstrap root token is revoked, on purpose.
+# Amended locally by patch-43-verify-phase3.sh on 2026-12-24T13:55:26+00:00:
+#   show_audit: audit_tail, error filters on BOTH blocks, and the tail
+#   window named as a LOWER BOUND (carried-over defect 1 from 4.2)
+# Amended locally by patch-43-playbook.sh on 2026-12-24T13:55:26+00:00:
+#   PLAY 1's become_prev read: failed_when: false -> ignore_errors: true,
+#   so a failed read stops printing as `ok` (carried-over defect 3)
+# Amended locally by patch-43-precommit.sh on 2026-12-24T13:55:27+00:00:
+#   block-vault-artifacts now refuses tfplan / tfdestroy by filename
+#   (threat-model row 39, carried-over defect 4)
+# Amended locally by patch-43-makefile.sh on 2026-12-24T13:55:27+00:00:
+#   help column %-18s -> %-22s; seven operator targets; tf-plan-check;
+#   `make seal` now says it needs root
+# Amended locally by patch-43-verify-all.sh on 2026-12-24T13:55:54+00:00:
+#   EXPECTED_FILES 48 -> 52; ONE new static check on operator-policy.hcl
+#   in section D, so the A-I total goes 59 -> 60. No new section.
+# Amended locally by patch-43-threat-model.sh on 2026-12-24T13:55:55+00:00:
+#   rows 40-46 (operator token, single factor, init.json after revocation,
+#   the deletable audit log, the quorum of one, the named escalation, the
+#   audit-hash oracle) and two Accepted weaknesses paragraphs
+# Amended locally by patch-43-docs.sh on 2026-12-24T13:55:55+00:00:
+#   sections 8, 9 and 10 appended; the "Continued in 4.3" marker replaced
+#   by a closing statement. Sections 0-7 untouched.
+# Amended locally by patch-43-readme.sh on 2026-12-24T13:55:55+00:00:
+#   README.md REWRITTEN. It replaced the file whose sha256 was
+#   777fb262d3d6b568135b451472cc7b6e9fa3ea03201d836dc1e65fc7af76a877
+#   Undo before committing:  git checkout -- README.md
+# Amended locally by patch-43-capfix.sh on 2026-12-24T13:55:57+00:00:
+#   the declared-vs-live subset test in --probe and in CHECK 7 split
+#   `vault token capabilities` on spaces; it prints comma-space, so
+#   every capability but the last false-negatived. False FAIL only.
+# Amended locally by patch-43-leasefix.sh on 2026-12-24T13:55:58+00:00:
+#   LIST sys/leases/lookup/<prefix> is root-protected: the ACL grant
+#   is not sufficient without sudo, which 4.3 grants nowhere. The
+#   gate moved to `vault lease lookup`, which is not sudo-gated.
+# Amended locally by patch-43-step9.sh on 2026-12-24T13:55:58+00:00:
+#   --revoke-root needs ROOT: operator-policy denies auth/token/revoke
+#   and auth/userpass/users/operator, so the operator cannot revoke the
+#   token that created it. Guard added; 10.6 step 9 corrected.
+# Amended by hand on 2026-12-24, during the December 2026 rebuild:
+#   the lease paragraph of section 1.1 matches the measurement of Phase 2;
+#   exact provider versions; no accepted secret-scan findings are left.
 # Amended by hand on 2026-12-24, during the December 2026 rebuild:
 #   neutral wording in the write-ups; no fact, number or command changed.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
@@ -59,12 +116,12 @@
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
 788634d61ad00b0bdc6605f03d8775246c4a8966e7e65994e7cd7ed7b9774e2d  .gitleaks.toml
 87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
-e4ee69369b8c6fec38c909d1576f9e914b73a863f4f1fa5dea45640b75990fb9  .pre-commit-config.yaml
-090f4bc9ee0a00904e4717bbf17be4d29c8eb256de95ca7ccdc9f1bba5f659d0  Makefile
-777fb262d3d6b568135b451472cc7b6e9fa3ea03201d836dc1e65fc7af76a877  README.md
+e6eb8c7a5fca13240b9ede69244e830390ecbc0f46c0a3803fde24c18469586c  .pre-commit-config.yaml
+e878bb946fb4f4e604ff472545b1b29edcff3c5ec538e859ee560620543063de  Makefile
+4fdafdcb143390c214782ea45caf1b70602eae0f5e160936956d7470e252a420  README.md
 f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
 433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
-0912296b8315e164648878d3ca9b9d9b6cbefd47b9ed8f31d7328dec9b380f04  ansible/playbook.yml
+6f0b6581952990d6a786529d81beb809580d570188769a1837960cd3fa3d33de  ansible/playbook.yml
 4d6cac0e5592bf5fa65e26bae699459b2f0b85fd98c7f056c246ac585e4533b2  ansible/playbooks/deny-demo.yml
 deaf14e0eb54d03884c54ddc649b34830d23c46fbfa3a7b8918cd0f449b622bd  ansible/playbooks/leak-demo.yml
 a89abb98cb86238f487a89e0f6a2c1d313d39725f212334da88cc0c570da3fb5  ansible/playbooks/lookup-variant.yml
@@ -72,20 +129,20 @@ a89abb98cb86238f487a89e0f6a2c1d313d39725f212334da88cc0c570da3fb5  ansible/playbo
 1fd13bdbecde581f0636ccd2c9e93d9371382c07050718ae24bd75dd6222bf81  docs/phase1-vault-approle.md
 987ec529c5bffbd1baa149fcb1ce7347ba25406ba3f0541ef1347606de0b964b  docs/phase2-terraform-vault.md
 bb21393e1e4495e88ba399c986e60fd24d8c17b7c132429b5a4284b5e51387ad  docs/phase3-ansible-vault.md
-5d4f8557ec7b8c255ca1a16631862889f55cb1cc7c042ba3d7e440f0b12f1788  docs/threat-model.md
+11d7ca377712c6cdaab40333da2ce2ae71834e08e4de43dbc7e5fe7c2d04a226  docs/threat-model.md
 089a4585e1e9a7e6d6812f35a57d83099d54784154577cc8ec0f555c255df9d0  scripts/00-install-prereqs.sh
 dd49b73b18705c8263dc710f2e33c8b2f67eb24e0ad2e38cd55c00ebbe5183a1  scripts/ansible-approle-env.sh
-cefe67dc07cc704c57d44db7a2b132a764799b19bfa6e8a3664dff3b352db74a  scripts/bootstrap.sh
+cba54b9c94d2889d256e0f171180ca4ebdc1cae365049faa929f2d16cd7f15b3  scripts/bootstrap.sh
 d0e8c0e5112b7a6497092b8fc18e3a2fe29b5c294f32ea4ef05ccefed6c56c19  scripts/configure-phase2.sh
 f5a645fd97c9124fe465e8eebc9fe6d342efcc0ff2edef46cb0d5362ab8bb2a6  scripts/configure-phase3.sh
-c229e868b80698325ee83f47c5a776d11e6def0c9f0fac12eb63d8b74dba0c45  scripts/configure.sh
-78f93a36a4c281adc9bbce18558716ef16292e7055ebae508a607b6935f917be  scripts/lib/common.sh
+ddb78783a11ed5cf0237d8ad1201f61ab501361feada175b6bf40a965a018d43  scripts/configure.sh
+ac12ea0ca90a41b2b12d5f1eab133472ca5a68447e36207414973af4c6d8461b  scripts/lib/common.sh
 ec21a5a95cb1f2d2f140b6ea4edbbcb70f9a9fddf1d57cd02b3a896800051221  scripts/teardown.sh
 15ba3e443c32e427f8da8b3c57175d13826681d0ab414070b81a51ecceba79d0  scripts/tf-approle-env.sh
-a755a1f190023f8ccf952433a93540417f151df48803c3434a091fea042a7044  scripts/verify-all.sh
+73cf9e76df6dfb937fe95a6f50a0f97828a0fa2e3407bb122f41878fe4c6ab0f  scripts/verify-all.sh
 23c538554f151025dedda87ba0945e3259bcb062a4f650a219ac647ae42d376d  scripts/verify-phase1.sh
-b1c214bc269741e4ab5303d9bffd0036569987790191952c865473590be623ca  scripts/verify-phase2.sh
-4bedadd1fa060c38ce3b617ed7673ee535ce3c90e5eea2d5b9d3343ff101d37b  scripts/verify-phase3.sh
+7b6408bf8febe527892902d6aef6bea5b3719be8ef257fe80706c7b9568d99d1  scripts/verify-phase2.sh
+01649bd709da09e3383c2c4290f483b244170ff8cbe485bc9c611fda3535e3ab  scripts/verify-phase3.sh
 458e1bcb12800557c44db429e2835108d0d522c0a7c8d4873cd8d31ac7ca2cc3  terraform/deny-demo/main.tf
 3e4a2c8e8ccc585927bf13376e563a2a279422f05fb837a67407ef00ec312c1f  terraform/insecure-demo/main.tf
 2cec3d95327c07e1e202d884a114e4b93c2403c654da46cf13f24b10bf9af699  terraform/main.tf
@@ -99,6 +156,10 @@ a27444f9cd8a00290293b1ee5c42e6b98b708cc4c5dc7d3b45d9a421db3d12cb  vault/ansible-
 d63be049ca0e561789f60f11fa398f84db8626c3f3068a727c7703e2f403b5da  vault/postgres-init.sql
 77ff53b711072351854e3030ffaebb8658451570cbe842588e3e6f55c490e613  vault/tf-policy.hcl
 7bc10c9ca0c4f6ead3fe92b1e95552ad03756fd9d2da7b950a2d90b339b0586f  scripts/rotate-and-verify.sh
-84f548a66caefdfb1d6f4fa081d001ec7563d37098f05f09061b1dc1425ede6c  scripts/verify-phase4.sh
-277cfe15d1f9273be1f5dcde79ecb17c5ef308fcb663c03a9ba00e8d5ed90471  docs/phase4-rotation.md
+1c091f584c62644e0d9d4fd04a7e434765ee2a1924a0c82e48e546928190844a  scripts/verify-phase4.sh
+bacb93f36d39568dd54763afe3608dc7754d54a900cf8ca788bfd9272d929975  docs/phase4-rotation.md
 1a4853b4902336c08d0fa2f3f6b6247345b0660654fbdf146fdd4fa967ef0197  scripts/strand-demo.sh
+f0f6cf555f7b6ab4668a749e1d192bd08c099e8cb5fc3d81e727aa1612532057  vault/operator-policy.hcl
+49418816e1499d6ffcd5e1013dd6e54de919d03197b7e9cb4317e239cf4aae44  scripts/configure-operator.sh
+0323cc63114f8e6fad15873dfa6ebf7a51ae5bcc43754ffd55317359862d52ac  scripts/operator-env.sh
+52233a39efb7270b65648d770b76fe943b621e0ff00393774567d60f1cca14e2  scripts/incident-response.sh

@@ -63,8 +63,16 @@ repos:
         name: "BLOCK: Vault key material must never enter the repo"
         entry: "Refusing commit. This belongs in ~/.vault-lab/, not in git."
         language: fail
+        # Phase 4.3 added tfplan / tfdestroy. terraform/tfplan holds every
+        # non-ephemeral input Terraform resolved, in the CLEAR, including
+        # vault_role_id - threat-model row 39. It was gitignored and nothing
+        # more, and .gitignore is a convenience: `git add -f` walks past it.
+        # State had three layers of defence; the plan file had one.
+        # No gitleaks rule is added for a bare RoleID on purpose: a UUID with
+        # no keyword around it matches state files, lock files, container IDs
+        # and half the docs, and a gate that cries wolf gets ignored.
         # Phase 3 added the last two: an Ansible run with ANSIBLE_LOG_PATH set
         # writes every task result in cleartext, and a .retry file names the
         # hosts that failed. .gitignore already covers both — this is the
         # brace that fails the commit instead of ignoring it silently.
-        files: '(?x)( init\.json$ | (^|/)env\.sh$ | (^|/)\.env$ | ^vault/(init|data|file|logs)/ | (^|/)role_id$ | (^|/)secret_id$ | \.role_id$ | \.secret_id$ | \.unseal$ | (^|/)\.vault-token$ | audit\.log$ | terraform\.tfstate | (^|/)ansible.*\.log$ | \.retry$ )'
+        files: '(?x)( init\.json$ | (^|/)env\.sh$ | (^|/)\.env$ | ^vault/(init|data|file|logs)/ | (^|/)role_id$ | (^|/)secret_id$ | \.role_id$ | \.secret_id$ | \.unseal$ | (^|/)\.vault-token$ | audit\.log$ | terraform\.tfstate | (^|/)tfplan$ | (^|/)tfdestroy$ | \.tfplan$ | (^|/)ansible.*\.log$ | \.retry$ )'

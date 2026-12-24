@@ -198,10 +198,22 @@
       register: become_prev
       no_log: true
       when: become_secret.metadata.version | int > 1
-      # A deleted or destroyed v-1 is not an error. It only means there is
-      # no fallback, and PLAY 2 will say so plainly instead of dying with
-      # a bare "Incorrect sudo password".
-      failed_when: false
+      # A deleted or destroyed v-1 is not fatal. It only means there is no
+      # fallback, and PLAY 2 says so plainly instead of dying with a bare
+      # "Incorrect sudo password".
+      #
+      # ignore_errors, NOT failed_when: false. Both let the play continue.
+      # Only one of them tells the truth about what happened: with
+      # failed_when: false a FAILED read prints `ok`, which is a failed
+      # attempt displayed as a completed action. ignore_errors prints
+      # `fatal: ... ignoring` and adds 1 to the recap's `ignored` column.
+      # Same idiom PLAY 2 already uses for "Does the CURRENT password open
+      # sudo on this host". One idiom in this repo, not two.
+      #
+      # The consumer is unaffected: phase3_prev_password uses
+      # `| default('')`, which catches an undefined .secret whether this
+      # task was skipped, ignored-failed or succeeded.
+      ignore_errors: true
 
     - name: Publish to PLAY 2 only what PLAY 2 needs
       ansible.builtin.set_fact:

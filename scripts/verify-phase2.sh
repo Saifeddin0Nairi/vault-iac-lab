@@ -74,19 +74,52 @@ check_dynamic_credential() {
   # ── the lease, from Vault's own book-keeping ────────────────────
   printf '\n'
   info "\$ vault list sys/leases/lookup/${VAULT_DB_CREDS_PATH}"
-  local leases
+  # LIST on sys/leases/lookup/<prefix> is a root-protected endpoint on
+  # this build: the ACL capability is necessary and NOT sufficient, the
+  # token must also carry sudo. operator-policy grants list on this exact
+  # path and grants sudo nowhere, so root sees the listing and the
+  # operator gets a 403 - measured both ways, minutes apart, same Vault.
+  #
+  # `vault token capabilities` reports "list" for BOTH identities. It
+  # answers the ACL question and says nothing about root-protection.
+  # sys/audit behaves identically:  configure-operator.sh --probe-audit
+  #
+  # So this is REPORTED, not asserted. The gate moved to `vault lease
+  # lookup` below, which proves more (it names THIS lease, not just a
+  # non-empty prefix) and needs only update on sys/leases/lookup.
+  local leases lease_rc
   leases="$(vault list "sys/leases/lookup/${VAULT_DB_CREDS_PATH}" 2>&1)"
+  lease_rc=$?
   printf '%s\n' "$leases" | sed 's/^/      /'
-  if printf '%s' "$leases" | grep "$(basename "$LEASE_ID")" >/dev/null; then
-    pass "the lease is in sys/leases — Vault is tracking a credential it will revoke on its own"
+  if (( lease_rc == 0 )) && printf '%s' "$leases" | grep "$(basename "$LEASE_ID")" >/dev/null; then
+    pass "the lease is listed under sys/leases - this identity carries sudo (root)"
+  elif printf '%s' "$leases" | grep -F 'permission denied' >/dev/null; then
+    info "denied, and for a non-root identity that is CORRECT, not a defect."
+    info "listing leases is sudo-gated; Phase 4.3 grants sudo nowhere."
+    info "the lease ids come out of the audit log instead - every issuance"
+    info "writes one - and revoking them needs no sudo at all:"
+    info "    ./scripts/incident-response.sh db-creds"
+    info "    vault lease revoke <lease_id>"
   else
-    fail "the lease minted above is not listed under sys/leases/lookup/${VAULT_DB_CREDS_PATH}"
+    fail "sys/leases/lookup answered neither a listing nor a denial - read the output above"
   fi
 
+  # The gate. `vault lease lookup` is PUT sys/leases/lookup, which is not
+  # sudo-gated, so every identity that can mint the credential can also
+  # prove Vault is tracking it. Before 4.3 this output was printed and
+  # never checked - a lease lookup that returned nothing would have gone
+  # by in silence.
   printf '\n'
   info "\$ vault lease lookup $LEASE_ID"
-  vault lease lookup "$LEASE_ID" 2>&1 \
-    | grep -E 'lease_id|ttl|issue_time|renewable' | sed 's/^/      /'
+  local lk lk_rc
+  lk="$(vault lease lookup "$LEASE_ID" 2>&1)"
+  lk_rc=$?
+  printf '%s\n' "$lk" | grep -E 'lease_id|ttl|issue_time|renewable' | sed 's/^/      /' || true
+  if (( lk_rc == 0 )) && printf '%s' "$lk" | grep 'issue_time' >/dev/null; then
+    pass "Vault holds a lease for THIS credential and will revoke it on its own"
+  else
+    fail "vault lease lookup returned no lease - nothing will revoke this credential"
+  fi
 
   # ── the same role, from PostgreSQL's point of view ──────────────
   printf '\n'

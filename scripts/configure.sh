@@ -62,15 +62,65 @@ done
 
 # ── 1. audit ──────────────────────────────────────────────────────
 step_audit() {
-  if vault audit list -format=json 2>/dev/null | jq -e '."file/"' >/dev/null 2>&1; then
+  # THREE states, not two. `vault audit list` reads sys/audit, which is a
+  # SUDO-protected path, and the Phase 4.3 operator identity deliberately
+  # has no sudo anywhere - see the DELIBERATELY ABSENT block in
+  # vault/operator-policy.hcl. So "cannot list" is a normal answer for the
+  # identity this script now runs as, and it is not the same answer as
+  # "not enabled".
+  local out code
+  if out="$(vault audit list -format=json 2>&1)"; then code=0; else code=$?; fi
+
+  # STATE 1 - listed, and the file device is there. The root path.
+  if (( code == 0 )) && printf '%s' "$out" | jq -e '."file/"' >/dev/null 2>&1; then
     skip "audit device file/ already enabled"
     return
   fi
-  vault audit enable file file_path=/vault/logs/audit.log >/dev/null
-  ok "audit device enabled -> /vault/logs/audit.log"
-  log "    values are HMAC-SHA256'd with a per-cluster salt, not plaintext —"
-  log "    but the log still maps principal -> secret -> timestamp. Treat as sensitive."
-  warn "if EVERY audit device fails to write, Vault stops serving requests rather than lose the trail."
+
+  # STATE 2 - listed, and it is NOT there. Enable it. Still the root path:
+  # sys/audit/file needs sudo to write, so this only ever succeeds with a
+  # root token, which is exactly when it should run - once, at bootstrap,
+  # BEFORE the first secret is written.
+  if (( code == 0 )); then
+    vault audit enable file file_path=/vault/logs/audit.log >/dev/null
+    ok "audit device enabled -> /vault/logs/audit.log"
+    log "    values are HMAC-SHA256'd with a per-cluster salt, not plaintext -"
+    log "    but the log still maps principal -> secret -> timestamp. Treat as sensitive."
+    warn "if EVERY audit device fails to write, Vault stops serving requests rather than lose the trail."
+    return
+  fi
+
+  # STATE 3 - the listing itself was REFUSED.
+  if ! printf '%s' "$out" | grep -F 'permission denied' >/dev/null; then
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+    die "vault audit list failed, and not with 'permission denied'. Read the error above: that is connectivity, not policy."
+  fi
+
+  skip "cannot LIST audit devices - this token has no sudo on sys/audit"
+  log "    That is the Phase 4.3 design, not a fault. Enabling an audit device is"
+  log "    a one-time ROOT action, and sudo on sys/audit would also carry"
+  log "    'delete sys/audit/file' - the capability to turn the trail off."
+  log "    Measured on this build:  ./scripts/configure-operator.sh --probe-audit"
+
+  # So ask the better question instead: is it WRITING? A device can be
+  # enabled and failing, and `vault audit list` says yes to both.
+  local rc=0
+  audit_device_live || rc=$?
+  case "$rc" in
+    0) ok "audit device is LIVE - a request made just now appeared in /vault/logs/audit.log"
+       log "    that is stronger than 'vault audit list' would have told you: it proves"
+       log "    the device is writing, not merely mounted." ;;
+    2) warn "could not make the probe request - no token, sealed Vault, or no API."
+       warn "The audit device was NOT verified. Fix the session and re-run:"
+       die  "    source ./scripts/operator-env.sh   &&   ./scripts/configure.sh" ;;
+    *) warn "NO new entry appeared in /vault/logs/audit.log after a request that"
+       warn "definitely reached Vault. Either the device is disabled, or it is"
+       warn "enabled and failing, or the vault container is unreachable from here."
+       warn "Nothing this lab writes from now on would be recorded. Check, with root:"
+       warn "    vault audit list"
+       warn "    make logs"
+       die  "refusing to configure secrets with no working audit trail" ;;
+  esac
 }
 
 # ── 2. KV v2 ──────────────────────────────────────────────────────

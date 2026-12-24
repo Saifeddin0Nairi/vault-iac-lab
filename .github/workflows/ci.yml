@@ -84,6 +84,9 @@ jobs:
       - name: "Week 4.2: a new SSH key, and a host left behind"
         run: ./tools/lab.sh week4.2
 
+      - name: "Week 4.3: a named operator, no more root token, final gate"
+        run: ./tools/lab.sh week4.3
+
       # 6. Evidence: the output of every step, kept even when a step fails.
       #    It is scanned first, because anyone who can read the run can download it.
       - name: Scan the evidence for secrets

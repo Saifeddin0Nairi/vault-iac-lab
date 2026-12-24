@@ -2,7 +2,9 @@
 # ══════════════════════════════════════════════════════════════════
 # scripts/verify-phase4.sh
 #
-# PHASE 4.1 + 4.2. Six checks. CHECK 3 and CHECK 6 MUST FAIL — that failure is the
+# PHASE 4.1 + 4.2 + 4.3. Eight checks. CHECK 3 and CHECK 6 MUST FAIL - that
+# failure is the deliverable. CHECK 8 MUST FAIL until root is revoked - that
+# failure is the forcing function.
 # deliverable.
 #
 #   CHECK 1  secret/ansible/become has been rotated, and the target took it
@@ -11,8 +13,10 @@
 #   CHECK 4  the keypair rotated and is still ONE source of truth
 #   CHECK 5  the rotation window: open, closed, and safe to close?
 #   CHECK 6  TERRAFORM cannot read the ROTATED private key           -> 403
+#   CHECK 7  the operator identity is SCOPED, and it is not root
+#   CHECK 8  the bootstrap root token is DEAD                     -> forcing function
 #
-# Exit 0 only if all six behave as specified.
+# Exit 0 only if all eight behave as specified.
 # Requires: source ~/.vault-lab/env.sh
 #
 # ── HOW 4.2 AND 4.3 EXTEND THIS FILE ──────────────────────────────
@@ -53,7 +57,7 @@ trap cleanup EXIT
 
 usage() {
   cat <<'USAGE'
-verify-phase4.sh — the rotation, proven: become password, keypair, window.
+verify-phase4.sh - the rotation and the operator identity, proven.
 
   ./scripts/verify-phase4.sh
   ./scripts/verify-phase4.sh --help
@@ -625,6 +629,228 @@ check_terraform_still_denied() {
 # ══════════════════════════════════════════════════════════════════
 # the check list
 #
+# ==================================================================
+# PHASE 4.3 - CHECKS 7 and 8
+#
+# Appended through the contract 4.1 wrote into this file: functions go
+# ABOVE the APPEND POINT marker, names go on the END of the CHECKS array,
+# numbers are assigned at run time by check_header. CHECK 3 is still
+# CHECK 3 and CHECK 6 is still CHECK 6, which is what
+# docs/phase4-rotation.md and the report cite.
+# ==================================================================
+
+# -- CHECK 7 -------------------------------------------------------
+# The identity everything in this repo runs as. Measured from the token
+# in this shell, because that is the identity that actually did the work
+# - a capability table taken with a different token describes a different
+# identity.
+#
+# Three assertions, and the third is the one that earns its place:
+#   a. it is not root, and its token expires
+#   b. every capability DECLARED in vault/operator-policy.hcl is LIVE,
+#      and every path in operator_must_deny reports deny
+#   c. the LIVE machine policies still deny what their own must-fails
+#      depend on - the detective control for the one escalation
+#      operator-policy still carries (it can rewrite tf-policy)
+check_operator_is_not_root() {
+  check_header "the operator identity is SCOPED, and it is not root"
+
+  local json pol ttl disp
+  json="$(vault token lookup -format=json 2>/dev/null)"
+  if [[ -z "$json" ]]; then
+    fail "VAULT_TOKEN does not look itself up - there is no identity to check"
+    info "    source ./scripts/operator-env.sh"
+    printf '\n'; return
+  fi
+  pol="$(printf  '%s' "$json" | jq -r '.data.policies | join(",")')"
+  ttl="$(printf  '%s' "$json" | jq -r '.data.ttl')"
+  disp="$(printf '%s' "$json" | jq -r '.data.display_name')"
+
+  info "$(printf '%-22s %s' 'display_name' "$disp")"
+  info "$(printf '%-22s %s' 'policies'     "[$pol]")"
+  info "$(printf '%-22s %ss' 'ttl'         "$ttl")"
+
+  case ",$pol," in
+    *,root,*)
+      fail "this token carries ROOT. Phase 4.3 is not done."
+      info "    ./scripts/configure-operator.sh"
+      info "    source ./scripts/operator-env.sh"
+      printf '\n'; return ;;
+    *)
+      pass "not root" ;;
+  esac
+
+  case ",$pol," in
+    *,${OPERATOR_POLICY},*) pass "carries ${OPERATOR_POLICY}" ;;
+    *) fail "does not carry ${OPERATOR_POLICY} - policies=[$pol]"
+       info "    ./scripts/configure-operator.sh   # re-applies policy and user" ;;
+  esac
+
+  # A root token has ttl 0 and no expiry. So does a badly configured
+  # service token, which is the reason this is asserted separately from
+  # the policy check.
+  if [[ "$ttl" == "0" ]]; then
+    fail "ttl=0 - this token never expires"
+  else
+    pass "ttl is finite (${ttl}s) - the credential ages out on its own"
+  fi
+
+  # -- b. declared vs live -----------------------------------------
+  # DECLARED must be a SUBSET of LIVE, not equal to it: the built-in
+  # `default` policy is attached as well and legitimately adds
+  # capabilities on some of these paths. A DECLARED capability that is
+  # not live means the file was edited and never applied.
+  local p want live c gap=0 n=0
+  while IFS=$'\t' read -r p want; do
+    [[ -n "$p" ]] || continue
+    n=$(( n + 1 ))
+    live="$(vault token capabilities "$p" 2>/dev/null || printf '?')"
+    for c in ${want//,/ }; do
+      # `vault token capabilities` prints its list COMMA-SPACE separated:
+      #   create, read, update
+      # The guard needs a space on BOTH sides of $c so that `read` cannot
+      # match inside `create`, so a bare `case " $live "` only ever matches
+      # the LAST element. Normalise the commas away first.
+      case " ${live//,/ } " in
+        *" $c "*) : ;;
+        *) gap=$(( gap + 1 ))
+           info "$(printf '%-46s declared %-18s live %s' "$p" "$want" "$live")" ;;
+      esac
+    done
+  done < <(policy_file_paths "$OPERATOR_POLICY_FILE")
+
+  if (( n == 0 )); then
+    fail "parsed 0 path blocks out of $OPERATOR_POLICY_FILE"
+  elif (( gap == 0 )); then
+    pass "all $n declared paths are live on this token - the policy file IS the policy"
+  else
+    fail "$gap declared capability/capabilities across $n paths are NOT live"
+    info "the file was edited but not applied:  ./scripts/configure-operator.sh"
+  fi
+
+  # -- the deliberate holes ----------------------------------------
+  local d denied=0 leaked=0
+  while IFS= read -r d; do
+    [[ -n "$d" ]] || continue
+    live="$(vault token capabilities "$d" 2>/dev/null || printf '?')"
+    if [[ "$live" == "deny" ]]; then
+      denied=$(( denied + 1 ))
+    else
+      leaked=$(( leaked + 1 ))
+      info "$(printf '%-46s MUST be deny, is %s' "$d" "$live")"
+    fi
+  done < <(operator_must_deny)
+
+  if (( leaked == 0 )); then
+    pass "all $denied deliberate holes report deny - no wildcard, no sudo, no token minting"
+  else
+    fail "$leaked path(s) that must be denied are NOT"
+  fi
+
+  live="$(vault token capabilities "sys/policies/acl/${OPERATOR_POLICY}" 2>/dev/null || printf '?')"
+  if [[ "$live" == "read" ]]; then
+    pass "sys/policies/acl/${OPERATOR_POLICY} is exactly [read] - it can see its own scope, not change it"
+  else
+    fail "sys/policies/acl/${OPERATOR_POLICY} reports [$live], expected exactly [read]"
+    info "an identity that can rewrite its own policy has every capability, eventually."
+  fi
+
+  # -- c. the LIVE machine policies --------------------------------
+  # This is the compensating control for the escalation operator-policy
+  # DOES still carry: it can write tf-policy and ansible-policy, so it
+  # could widen a machine role and then log in as it. Nothing prevents
+  # that. This DETECTS it, against the live policy rather than the file
+  # in git - because the file in git is not what Vault enforces.
+  local live_tf live_ans bad=0
+  live_tf="$(vault policy read tf-policy 2>/dev/null || true)"
+  live_ans="$(vault policy read ansible-policy 2>/dev/null || true)"
+
+  if [[ -z "$live_tf" || -z "$live_ans" ]]; then
+    fail "cannot read the live tf-policy and ansible-policy - this check cannot run"
+    printf '\n'; return
+  fi
+
+  # grep -F ... >/dev/null, never grep -q in a pipeline: grep -q exits on
+  # the first match, the upstream dies of SIGPIPE and pipefail then reports
+  # failure on a SUCCESSFUL match. That trap cost two rounds in 4.2.
+  if printf '%s' "$live_tf" | grep -E '^path "secret/data/ssh/deploy"' >/dev/null; then
+    fail "the LIVE tf-policy GRANTS secret/data/ssh/deploy - CHECK 6's denial cannot hold"
+    bad=1
+  fi
+  if printf '%s' "$live_tf" | grep -E '^path "secret/(data|metadata)/ansible/become"' >/dev/null; then
+    fail "the LIVE tf-policy GRANTS the become password - CHECK 3 in verify-phase3.sh cannot hold"
+    bad=1
+  fi
+  if printf '%s' "$live_tf$live_ans" | grep -F '"sudo"' >/dev/null; then
+    fail "a LIVE machine policy carries sudo - no machine identity in this lab should"
+    bad=1
+  fi
+  # NOT "any wildcard": tf-policy legitimately carries
+  # path "sys/leases/revoke/*", which is a lease id it already holds and
+  # is argued in vault/tf-policy.hcl. The dangerous ones are a bare "*",
+  # or a wildcard on the three prefixes that would hand over secrets,
+  # authentication or policy management. Asserting "no wildcard at all"
+  # failed on the CORRECT policy the first time this check was run, which
+  # is the right way round to find that out.
+  if printf '%s' "$live_tf$live_ans"      | grep -E '^path "(\*|secret/[^"]*\*|auth/[^"]*\*|sys/policies/[^"]*\*)"' >/dev/null; then
+    fail "a LIVE machine policy carries a wildcard on *, secret/, auth/ or sys/policies/"
+    bad=1
+  fi
+  if (( bad == 0 )); then
+    pass "the LIVE tf-policy and ansible-policy still deny what their must-fails depend on"
+    info "operator-policy CAN rewrite both - vault/operator-policy.hcl section 7 names"
+    info "that escalation. This line is the detection for it, and it is detective, not"
+    info "preventive. The other half is:  ./scripts/incident-response.sh policy-writes"
+  fi
+  printf '\n'
+}
+
+# -- CHECK 8 -------------------------------------------------------
+# THE FORCING FUNCTION. It FAILS while the bootstrap root token is still
+# alive, and that is the entire reason it exists: `make verify-all` cannot
+# reach 0 failures until the revocation has actually happened. Reading a
+# policy file proves nothing; a dead token is a fact.
+check_root_token_is_dead() {
+  check_header "the bootstrap root token is DEAD"
+
+  if [[ ! -s "$INIT_FILE" ]]; then
+    fail "$INIT_FILE is missing - cannot tell whether a root token is still live"
+    info "without it, 3 of 5 shares are also gone and this Vault is unrecoverable."
+    printf '\n'; return
+  fi
+
+  local root_tok
+  root_tok="$(jq -r '.root_token // empty' "$INIT_FILE" 2>/dev/null || true)"
+
+  if [[ -z "$root_tok" ]]; then
+    pass "$INIT_FILE carries no .root_token field"
+    info "NOTE: absence is not proof of revocation. It proves the string was"
+    info "removed from this file, which is hygiene, not a control."
+  elif VAULT_TOKEN="$root_tok" vault token lookup >/dev/null 2>&1; then
+    fail "the root token in $INIT_FILE STILL AUTHENTICATES"
+    info "This check is SUPPOSED to fail until you revoke it, and the gate is"
+    info "supposed to stay red until then. In order:"
+    info "    ./scripts/configure-operator.sh                  # as root"
+    info "    source ./scripts/operator-env.sh"
+    info "    ./scripts/configure-operator.sh --probe"
+    info "    ...run the whole lab as the operator, then:"
+    info "    ./scripts/configure-operator.sh --revoke-root --yes"
+    printf '\n'; return
+  else
+    pass "the root token in $INIT_FILE no longer authenticates - measured, not assumed"
+  fi
+
+  # The sentence that keeps this honest. Say it every run.
+  info ""
+  info "WHAT THIS DOES NOT MEAN. $INIT_FILE is exactly as dangerous as it was:"
+  info "3 of its 5 unseal shares still reconstruct a root token through"
+  info "'vault operator generate-root'. Revoking root moved the risk from a"
+  info "bearer token to a quorum ceremony - on this laptop, a quorum of one."
+  info "threat-model rows 1, 42 and 44. The ceremony:"
+  info "    ./scripts/configure-operator.sh --recovery"
+  printf '\n'
+}
+
 # APPEND POINT FOR 4.2 AND 4.3
 # Add new check functions ABOVE this comment, then append their names to
 # the END of the array below. Do not reorder and do not renumber: CHECK 3
@@ -636,6 +862,8 @@ CHECKS=(
   check_keypair_is_one_source_of_truth
   check_rotation_window_state
   check_terraform_still_denied
+  check_operator_is_not_root
+  check_root_token_is_dead
 )
 # END APPEND POINT
 # ══════════════════════════════════════════════════════════════════
@@ -673,9 +901,9 @@ main() {
   show_audit
 
   if (( RC == 0 )); then
-    banner "PHASE 4.2 VERIFIED — become and keypair rotated, delivered, fresh, and both denials hold"
+    banner "PHASE 4.3 VERIFIED - rotation, keypair, window, both denials, and root is gone"
   else
-    banner "PHASE 4.2 FAILED — see FAIL lines above"
+    banner "PHASE 4.3 FAILED - see FAIL lines above"
   fi
   return $RC
 }
