@@ -1,0 +1,61 @@
+---
+name: vault-iac-lab
+
+services:
+  # ═══ DEV MODE ═══ in-memory, auto-unsealed, root token = "root" ═══
+  vault-dev:
+    image: hashicorp/vault:${VAULT_VERSION:-2.0.4}
+    container_name: vault-dev
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:8200:8200"
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: "root"
+      VAULT_DEV_LISTEN_ADDRESS: "0.0.0.0:8200"
+      VAULT_ADDR: "http://127.0.0.1:8200"
+    command: ["server", "-dev"]
+    healthcheck:
+      test: ["CMD", "vault", "status"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ═══ FILE BACKEND ═══ persistent, init + manual Shamir unseal ═══
+  vault:
+    image: hashicorp/vault:${VAULT_VERSION:-2.0.4}
+    container_name: vault
+    profiles: ["prod"]
+    ports:
+      # The 127.0.0.1 prefix is load-bearing. Without it Docker publishes on
+      # 0.0.0.0 and a TLS-disabled Vault becomes reachable from the LAN.
+      - "127.0.0.1:8200:8200"
+    environment:
+      VAULT_ADDR: "http://127.0.0.1:8200"
+    volumes:
+      # Read-only: the container cannot rewrite its own configuration.
+      - ./config.hcl:/vault/config/config.hcl:ro
+      # Named volumes, NOT bind mounts — a bind mount would put the encrypted
+      # barrier files inside the git working tree, and breaks on Windows paths
+      # because the image runs as an unprivileged `vault` user.
+      - vault-data:/vault/file
+      - vault-logs:/vault/logs
+    # Just "server" — NOT "server -config=...". The image entrypoint already
+    # appends -config=$VAULT_CONFIG_DIR (/vault/config) for any "server"
+    # command. Passing the file explicitly on top of that loads config.hcl
+    # TWICE, which defines the listener twice, and the second bind fails with
+    # "listen tcp4 0.0.0.0:8200: bind: address already in use" *inside* the
+    # container. The mount below is what puts config.hcl into that directory.
+    command: ["server"]
+    restart: unless-stopped
+    healthcheck:
+      # `vault status` exits non-zero while sealed, so this container reports
+      # UNHEALTHY after every restart until you unseal. That is accurate.
+      test: ["CMD", "vault", "status"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  vault-data:
+  vault-logs:

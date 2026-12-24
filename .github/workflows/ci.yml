@@ -16,9 +16,11 @@ permissions:
 
 jobs:
   lab:
-    name: Secret scan
+    name: Secret scan, code checks and the whole lab
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      EVIDENCE_DIR: /tmp/evidence   # outside the repository: rotations need a clean working tree
 
     steps:
       - name: Checkout (full history, for the secret scan)
@@ -43,3 +45,46 @@ jobs:
           name: gitleaks-report
           path: results.sarif
           if-no-files-found: ignore   # no report when a run has no new commit to scan
+
+      # 2. Second scanner: configuration mistakes, and secrets once more
+      - name: Trivy scan (misconfigurations and secrets, blocks HIGH and CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.70.0
+          scan-type: fs
+          scanners: misconfig,secret
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          cache-dir: /tmp/trivy-cache   # its default place is inside the repository
+
+      # 3. The report's tool versions, each download checked against its SHA-256
+      - name: Install the pinned tools
+        run: |
+          rm -f results.sarif   # uploaded above; the working tree must stay clean
+          ./tools/install-tools.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # 4. Code checks
+      - name: Code checks (full history scan, commit hooks)
+        run: ./tools/lab.sh checks
+
+      # 5. The lab, built from an empty machine in the report's order
+      - name: "Week 1: Vault, access policies and AppRole"
+        run: ./tools/lab.sh week1
+
+      # 6. Evidence: the output of every step, kept even when a step fails.
+      #    It is scanned first, because anyone who can read the run can download it.
+      - name: Scan the evidence for secrets
+        id: evidence
+        if: always()
+        run: |
+          if [ ! -d "$EVIDENCE_DIR" ]; then echo "no evidence was produced"; exit 0; fi
+          gitleaks dir "$EVIDENCE_DIR" --config .gitleaks.toml --redact --no-banner --verbose
+
+      - name: Upload the evidence
+        if: always() && steps.evidence.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: ignore
