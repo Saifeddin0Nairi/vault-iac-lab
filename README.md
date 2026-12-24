@@ -315,4 +315,5 @@ overwrite an existing keyring, and because stdin is the pipe from `wget` the
 prompt cannot be answered. The script passes `--batch --yes` to avoid it.
 
 > **This is a portfolio lab, not a production deployment.** The section above
-> says where it falls short and why. Nothing here has run outside one laptop.
+> says where it falls short and why. Nothing here has run outside one laptop and
+> GitHub's test machines.

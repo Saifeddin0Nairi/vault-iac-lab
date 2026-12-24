@@ -568,6 +568,11 @@ matters, because this document and the report both cite it by number.
 
 ### 3.8 Run this in WSL — Phase 4.1 checklist
 
+> **This is the checklist of the first installation, in August 2026.** It
+> copies files from the laptop's D: drive. They are not in this repository and
+> nobody needs them: what they installed is already here. To build the lab, use
+> the README or `./tools/lab.sh week4.1`.
+
 ```bash
 # -- 1. Confirm the baseline you are starting from -----------------
 cd ~/vault-iac-lab
@@ -1509,6 +1514,11 @@ These are new. §3.6 has eight more, for the become-password path.
 
 ### 7.4 Run this in WSL — Phase 4.2
 
+> **This is the checklist of the first installation, in August 2026.** It
+> copies files from the laptop's D: drive. They are not in this repository and
+> nobody needs them: what they installed is already here. To build the lab, use
+> the README or `./tools/lab.sh week4.2`.
+
 > **Where this lab actually is, 2026-08-25.** `secret/ansible/become` is at v3
 > and **v2 is already DESTROYED** — the window is closed. A `make tf-plan` has
 > been run to confirm §6.1, which left one 1h database login leased and a stale
@@ -1523,7 +1533,7 @@ These are new. §3.6 has eight more, for the become-password path.
 cd ~/vault-iac-lab
 source ~/.vault-lab/env.sh
 make verify-all 2>&1 | tail -3      # expect 59 passed / 0 failed / 0 skipped
-git log --oneline -1                # expect 4c8015e, tag phase4.1-verified
+git log --oneline -1                # expect tag phase4.1-verified
 sha256sum -c phase4-manifest.sha256 | grep -c FAILED    # expect 0
 
 # -- 2. Sweep what confirming section 6 left behind ----------------
@@ -2560,6 +2570,11 @@ for only four images, these are the four.
    underneath. Four weeks in two lines.
 
 ### 10.6 Run this in WSL — Phase 4.3
+
+> **This is the checklist of the first installation, in August 2026.** It
+> copies files from the laptop's D: drive. They are not in this repository and
+> nobody needs them: what they installed is already here. To build the lab, use
+> the README or `./tools/lab.sh week4.3`.
 
 **READ §8.7 FIRST.** Step 6 is the only thing that finds a missing capability
 while root can still fix it, and steps 9 and 10 are in that order for a reason

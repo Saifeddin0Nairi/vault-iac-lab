@@ -115,6 +115,8 @@
 #   README.md gained the live demo (tools/demo.sh).
 # Amended by hand on 2026-12-24, after the rebuild:
 #   the root recovery gained steps 0 and 5: Vault 2.0 refuses generate-root without a token.
+# Amended by hand on 2026-12-24, after the rebuild:
+#   four checklists say that they describe the first installation, in August.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
 056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
@@ -122,7 +124,7 @@
 87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
 e6eb8c7a5fca13240b9ede69244e830390ecbc0f46c0a3803fde24c18469586c  .pre-commit-config.yaml
 e878bb946fb4f4e604ff472545b1b29edcff3c5ec538e859ee560620543063de  Makefile
-e6df7438af3bb50048604443b77f05b30ef647f964c32cb3fd1a99228abaf0cc  README.md
+012a09fdd9444f88f6d23896c3a79f19af9362b9e7c2433fc35305b8a159b3ba  README.md
 f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
 433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
 6f0b6581952990d6a786529d81beb809580d570188769a1837960cd3fa3d33de  ansible/playbook.yml
@@ -132,7 +134,7 @@ a89abb98cb86238f487a89e0f6a2c1d313d39725f212334da88cc0c570da3fb5  ansible/playbo
 40614b40b6491f84cc8a2fd859583e38a70e19b2927fd988e6b30e6ce1f05d7e  ansible/requirements.yml
 1fd13bdbecde581f0636ccd2c9e93d9371382c07050718ae24bd75dd6222bf81  docs/phase1-vault-approle.md
 987ec529c5bffbd1baa149fcb1ce7347ba25406ba3f0541ef1347606de0b964b  docs/phase2-terraform-vault.md
-bb21393e1e4495e88ba399c986e60fd24d8c17b7c132429b5a4284b5e51387ad  docs/phase3-ansible-vault.md
+9bb90aeac74ec4efb36c1fd5ba2fb9bb8565a6991e0ad2fc12e329dfd91d1e68  docs/phase3-ansible-vault.md
 5b132a4bf8d204d715fa62810b0bb021e3b16d1359021b3307a28bfd6c1b0200  docs/threat-model.md
 089a4585e1e9a7e6d6812f35a57d83099d54784154577cc8ec0f555c255df9d0  scripts/00-install-prereqs.sh
 dd49b73b18705c8263dc710f2e33c8b2f67eb24e0ad2e38cd55c00ebbe5183a1  scripts/ansible-approle-env.sh
@@ -161,7 +163,7 @@ d63be049ca0e561789f60f11fa398f84db8626c3f3068a727c7703e2f403b5da  vault/postgres
 77ff53b711072351854e3030ffaebb8658451570cbe842588e3e6f55c490e613  vault/tf-policy.hcl
 7bc10c9ca0c4f6ead3fe92b1e95552ad03756fd9d2da7b950a2d90b339b0586f  scripts/rotate-and-verify.sh
 1c091f584c62644e0d9d4fd04a7e434765ee2a1924a0c82e48e546928190844a  scripts/verify-phase4.sh
-6bde086622c4b542e3b8fe4ad3f278428aa6ca875c809b0b102d49f4ae10dbd7  docs/phase4-rotation.md
+0a5ec18b7cb49fa545cff3a5d3f1edb2be81c4e74baa382a786967ae89308be0  docs/phase4-rotation.md
 1a4853b4902336c08d0fa2f3f6b6247345b0660654fbdf146fdd4fa967ef0197  scripts/strand-demo.sh
 f0f6cf555f7b6ab4668a749e1d192bd08c099e8cb5fc3d81e727aa1612532057  vault/operator-policy.hcl
 1d2a3b7a69ef6a9cf2392f5dfe19df81d147ac7f860f7556e28b532473610324  scripts/configure-operator.sh

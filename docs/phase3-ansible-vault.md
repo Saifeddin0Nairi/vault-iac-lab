@@ -1157,6 +1157,11 @@ Say these out loud in the interview before anyone asks.
 
 ## 13. Run this in WSL
 
+> **This is the checklist of the first installation, in August 2026.** It
+> copies files from the laptop's D: drive. They are not in this repository and
+> nobody needs them: what they installed is already here. To build the lab, use
+> the README or `./tools/lab.sh week3`.
+
 Nothing below needs Windows. Run it all in the WSL2 Ubuntu shell.
 
 ```bash
