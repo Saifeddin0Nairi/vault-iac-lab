@@ -5,6 +5,7 @@
 #   ./tools/lab.sh checks      secret scan, commit hooks, static checks
 #   ./tools/lab.sh week1       Vault: deploy, configure, three checks
 #   ./tools/lab.sh week2       Terraform: AppRole login, one-hour database login
+#   ./tools/lab.sh week3       Ansible: SSH key and sudo password at run time
 #   ./tools/lab.sh all         everything above
 #
 # GitHub Actions runs it after every push. Each step is a make target or a
@@ -95,6 +96,9 @@ live_secrets() {
   vault kv get -field=password secret/db/creds; printf '\n'
   vault kv get -field=private_key secret/ssh/deploy; printf '\n'
   sed -n 's/^POSTGRES_PASSWORD=//p' vault/.env
+  if vault kv get secret/ansible/become >/dev/null 2>&1; then
+    vault kv get -field=password secret/ansible/become; printf '\n'
+  fi
 }
 
 no_leak() {   # compares every saved output with the live secret values
@@ -114,6 +118,7 @@ checks() {
   says secret-scan "no leaks found" make scan
   step terraform-init make tf-init
   step lock-files     git diff --exit-code --stat -- '*.terraform.lock.hcl'
+  step ansible-deps   make ansible-deps
   step commit-hooks   make hooks
   step verify-static  make verify-static
 }
@@ -141,7 +146,21 @@ week2() {
   says state-file       "clean" make tf-state
   says database-logins  "leftover database logins: 0" make tf-clean-leases
   says verify-phase2    "PHASE 2 VERIFIED" make verify2
-  gate 49 0                        # the report counts 46 for its run of 22 August
+  no_leak
+}
+
+week3() {
+  stage week3 "Week 3: Ansible reads its secrets from Vault"
+  load_env
+  step configure-phase3 make configure3
+  step ansible-deps     make ansible-deps
+  step ansible-run      make ansible-run
+  step ansible-lookup   make ansible-lookup     # the same read with the lookup plugin
+  says ansible-deny     "PASS" make ansible-deny   # Terraform's identity asks for the sudo password
+  step new-password     ./scripts/configure-phase3.sh --rotate
+  step ansible-again    make ansible-run        # same playbook, new password
+  says verify-phase3    "PHASE 3 VERIFIED" make verify3
+  gate 58 0
   no_leak
 }
 
@@ -149,6 +168,7 @@ case "${1:-}" in
   checks) checks ;;
   week1) week1 ;;
   week2) week2 ;;
-  all) checks; week1; week2 ;;
+  week3) week3 ;;
+  all) checks; week1; week2; week3 ;;
   *) sed -n '/^#   \.\/tools/s/^#   //p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

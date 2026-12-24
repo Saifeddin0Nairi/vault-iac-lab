@@ -63,4 +63,8 @@ repos:
         name: "BLOCK: Vault key material must never enter the repo"
         entry: "Refusing commit. This belongs in ~/.vault-lab/, not in git."
         language: fail
-        files: '(?x)( init\.json$ | (^|/)env\.sh$ | (^|/)\.env$ | ^vault/(init|data|file|logs)/ | (^|/)role_id$ | (^|/)secret_id$ | \.role_id$ | \.secret_id$ | \.unseal$ | (^|/)\.vault-token$ | audit\.log$ | terraform\.tfstate )'
+        # Phase 3 added the last two: an Ansible run with ANSIBLE_LOG_PATH set
+        # writes every task result in cleartext, and a .retry file names the
+        # hosts that failed. .gitignore already covers both — this is the
+        # brace that fails the commit instead of ignoring it silently.
+        files: '(?x)( init\.json$ | (^|/)env\.sh$ | (^|/)\.env$ | ^vault/(init|data|file|logs)/ | (^|/)role_id$ | (^|/)secret_id$ | \.role_id$ | \.secret_id$ | \.unseal$ | (^|/)\.vault-token$ | audit\.log$ | terraform\.tfstate | (^|/)ansible.*\.log$ | \.retry$ )'

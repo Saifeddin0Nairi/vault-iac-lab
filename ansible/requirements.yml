@@ -1,0 +1,26 @@
+---
+# ══════════════════════════════════════════════════════════════════
+# ansible/requirements.yml — Phase 3
+#
+#   cd ansible && ansible-galaxy collection install -r requirements.yml
+#
+# This file installs the COLLECTION only. The collection is a thin wrapper
+# around `hvac`, which is a PYTHON library and is NOT installed by
+# ansible-galaxy. It must be importable by the SAME interpreter that runs
+# ansible-core, which is not necessarily your system python:
+#
+#   pipx      ->  pipx inject ansible-core hvac
+#   venv      ->  <venv>/bin/pip install hvac
+#   apt       ->  see docs/phase3-ansible-vault.md — the apt build is too old
+#
+# Verify, do not assume:
+#   ansible-galaxy collection list community.hashi_vault
+#   ansible localhost -m ansible.builtin.command -a 'python3 -c "import hvac; print(hvac.__version__)"'
+# ══════════════════════════════════════════════════════════════════
+collections:
+  # 7.1.0 is the version this phase was written and checked against.
+  # Its meta/runtime.yml declares  requires_ansible: '>=2.17.0'  — which is
+  # why Ubuntu 24.04's apt ansible-core (2.16) cannot install it.
+  # Upper bound is deliberate: a major bump may move option names.
+  - name: community.hashi_vault
+    version: ">=7.1.0,<8.0.0"

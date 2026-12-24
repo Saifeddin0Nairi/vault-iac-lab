@@ -1,8 +1,10 @@
 # Threat Model — where a secret can still reach disk
 
-Standing register for the Trusted Secrets Pipeline. Rows 8–10 are Phase 2/3
-problems recorded now, because the mitigation has to be designed in before the
-code that creates the exposure gets written.
+Standing register for the Trusted Secrets Pipeline. Rows 8–10 were Phase 2/3
+problems recorded before the code that creates the exposure was written.
+Rows 21–28 were added by Phase 3 and are the Ansible-specific vectors; the
+numbers marked **measured** were observed with `ansible-playbook -vvv` on
+ansible-core 2.19.12, not assumed.
 
 | # | Vector | Exactly where | Exposure | Control |
 |---|---|---|---|---|
@@ -22,10 +24,19 @@ code that creates the exposure gets written.
 | 18 | The deliberate leak | `terraform/insecure-demo/terraform.tfstate` | A real, current `secret/db/creds` password sitting in cleartext in your working tree — put there on purpose, which makes it easy to forget | `make tf-insecure-clean` shreds it. Gitignored and hook-blocked. Rotate afterwards if the lab was ever exposed: `make rotate` |
 | 19 | **Orphaned dynamic credentials** | `vault list sys/leases/lookup/database/creds/terraform` | Terraform's ephemeral `Close` does **not** revoke the Vault lease on `hashicorp/vault 5.11.0`, despite upstream documentation. Every plan and every apply leaves a live 1-hour PostgreSQL login nobody is tracking. Measured 2026-08-22: 3 leases before an apply, 5 after | `make tf-clean-leases` after every run. The 1h TTL is the backstop, not the control. **Prod:** alert on lease count for a creds path exceeding concurrent pipeline runs — a climbing count is either this bug or a credential-harvesting loop, and they look identical from the outside |
 | 20 | **Revocation that silently fails** | Vault server log, `@message: failed to revoke lease` | Revocation statements that error leave the database login alive while Vault retries with exponential backoff — forever. Root cause here: `REASSIGN OWNED`/`DROP OWNED` need **membership**, a CREATEROLE role only holds **ADMIN OPTION**. Five orphaned logins accumulated in one session before it was noticed | `revocation_statements` reduced to `DROP ROLE IF EXISTS "{{name}}";`. **The real control is detection:** a revocation failure is invisible unless you read the server log. **Prod:** alert on `@message="failed to revoke lease"` — it is a higher-fidelity signal than most IDS rules |
-| 9 | **Ansible output** — Phase 3 | `-vvv`, `debug:` tasks, `ansible.log`, CI job logs | A `hashi_vault` lookup printed into a build log is a permanent plaintext leak in a system with different retention rules than Vault | Phase 3 must set `no_log: true` on every task touching a lookup; `ansible.log` gitignored |
+| 9 | **Ansible output** — Phase 3 | `-vvv`, `debug:` tasks, `ansible.log`, CI job logs | A `hashi_vault` lookup printed into a build log is a permanent plaintext leak in a system with different retention rules than Vault | **Resolved in Phase 3.** `no_log: true` on every task that touches a Vault value; `ansible/playbooks/leak-demo.yml` is the control group that shows the same fetch without it. Broken out into rows 22–23 |
 | 10 | `terraform.tfvars` | The classic "I'll just put it here for now" file | Precisely the anti-pattern this project exists to eliminate | `*.tfvars` gitignored **and** gitleaks fails the commit |
 | 11 | Container inspection | `docker inspect vault`, image layer `ENV` | Compose `environment:` values are visible to anyone in the `docker` group — which is effectively root | Only the throwaway dev-profile root token is an env value; the real config is a read-only bind mount |
 | 12 | Transient staging files | `~/.vault-lab/staging_deploy_key` during `configure.sh` | The SSH private key exists on disk for a few seconds between generation and storage | Generated under `umask 077` in a `0700` directory, fingerprint-verified against the stored copy, then `shred`ed. An `EXIT` trap removes it even on abort. `shred` is best-effort on a journalling FS inside a WSL2 VHDX — the real control is the short window and the location |
+| 21 | **Ansible module payload** — Phase 3 | controller `~/.ansible/tmp/ansible-local-*/tmp*`, target `~/.ansible/tmp/ansible-tmp-*/AnsiballZ_<module>.py` | The AnsiballZ payload carries every MODULE ARGUMENT. A fetched password handed to a module is therefore written to a real file on **both** machines and removed afterwards with plain `rm -f -r`, not `shred`. **Measured** at `-vvv`: `PUT .../tmp* TO .../AnsiballZ_command.py` | `pipelining = true` in `ansible/ansible.cfg`. With it, `-vvv` shows only `EXEC /bin/sh -c '/usr/bin/python3 && sleep 0'` — the payload is piped to the interpreter's stdin and no file exists. Requires `requiretty` to be unset in the target's sudoers (Alpine does not set it). `verify-phase3.sh` CHECK 6 counts leftover `AnsiballZ_*` files |
+| 22 | **A task without `no_log`** | `-vvv` stdout, the play recap, any CI job log | Arguments are already protected: `community.hashi_vault` marks `secret_id`, `token` and `password` `no_log=True` in its own argspec, so even on 2.19 `-vvv` showed `"secret_id": "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"`. On **ansible-core 2.20+ the `invocation` block is absent from the task result entirely** (`INJECT_INVOCATION`, default `False`), so arguments cannot leak this way at all. **Results still can, and do.** `vault_login` prints `login.auth.client_token` in full; `vault_kv2_get` prints the secret **three times** — `data.data`, `raw.data.data` and `secret`; a `debug:` task prints it a fourth. **Measured on 2.19.12 and 2.21.2** | `no_log: true` on every task that RETURNS a Vault value, including `set_fact`. Argspec `no_log` covers what goes in; task `no_log` covers what comes out; only the first is automatic. `ansible/playbooks/leak-demo.yml` runs both halves in one play so the contrast is one screenshot. **Prod:** a CI log is not a secret store — treat any run that omitted `no_log` as a disclosure and rotate |
+| 23 | **`ANSIBLE_LOG_PATH`** | wherever it points; `log_path` in `ansible.cfg` | Every task result is **appended** in cleartext, forever, with no rotation and no size limit — including everything returned before you remembered `no_log`. The environment variable **overrides** `ansible.cfg`, so a clean config file proves nothing | `log_path` is deliberately absent from `ansible/ansible.cfg`; `verify-phase3.sh` CHECK 6 **fails** if the file sets it or if `ANSIBLE_LOG_PATH` is exported. `ansible.log` is gitignored. `make ansible-leak` sets it on purpose, then `make ansible-leak-clean` shreds it |
+| 24 | **Fact cache** | `~/.ansible/fact_cache/<host>` with `fact_caching = jsonfile` | `no_log` suppresses **display**, not **storage**. A `set_fact` carrying `cacheable: true` is written to the cache plugin's backing store, where it outlives the play, survives a reboot, and is readable by anything that can read your home directory | `fact_caching = memory` in `ansible/ansible.cfg`, and **no `set_fact` in this repo sets `cacheable`**. Both are asserted by `verify-all.sh` section B and `verify-phase3.sh` CHECK 6. **Prod:** if you need a cache, it must be encrypted at rest and excluded from backups |
+| 25 | `.retry` files | repo root, `<playbook>.retry` | Not a secret — a list of hosts that failed. It is still untracked litter that a `git add -A` commits, and it tells a reader exactly which of your machines are broken | `retry_files_enabled = false` (already the ansible-core default since 2.8, set explicitly so a future edit has to argue with a comment). `*.retry` gitignored. Counted by CHECK 6 |
+| 26 | **ControlMaster sockets** | `~/.ansible/cp/<hash>` — dir `0700`, socket `0600` | Not a credential, something worse: an **already-authenticated** channel to the target, usable with no key and no password for `ControlPersist` seconds after the play ends. Default is 60s | `ControlPersist=10s` in `ansible/ansible.cfg`. Long enough to keep a play fast, short enough that the window is shut before you finish reading the recap. `make ansible-facts` counts live sockets. **Prod:** the socket directory belongs on a per-user tmpfs, not in `$HOME` |
+| 27 | **The fact, after the play** | the `ansible-playbook` process heap | A non-cacheable `set_fact` is never written anywhere and dies with the process — but while the process lives, the value is in RAM, which the kernel may page to the **WSL2 swap file** (row 6), and any later task that templates it **without** `no_log` re-exposes it | Nothing is cacheable; PLAY 3 revokes the Vault token so the *token* is dead even if the memory is recovered; the become password's blast radius is one container. The real control for the memory itself is row 6's `swap=0`. **Prod:** short-TTL dynamic credentials, so a recovered value is already expired |
+| 28 | **The private key in `ssh-agent`** | the agent process's heap; `/proc/<agent-pid>/mem` | The honest answer to "Ansible needs the private key". It is never written to a file — it goes Vault → module return value → `ssh-add` stdin → agent memory. But the agent's memory is readable by **the same UID and by root**, and it is pageable | `ssh-add -t 900` expires it; PLAY 3 runs `ssh-add -D`; `make ansible-agent-stop` kills the agent; the agent is a **throwaway** started by `ansible-approle-env.sh`, never your personal one. `verify-phase3.sh` CHECK 5 greps the repo, `~/.ansible` and `~/.vault-lab` for `BEGIN OPENSSH PRIVATE KEY` and fails if it finds one. **Prod:** an SSH CA issuing 5-minute certificates, so there is no long-lived private key to hold |
+| 29 | **The hash in `/etc/shadow`** | `docker exec vault-lab-ssh-target cat /etc/shadow` | The sudo password's sha512-crypt hash necessarily lands on the target — that is what a password *is*. Anyone in the `docker` group (effectively root) can read it and run it through a cracker offline | 32 random alphanumeric characters, so offline cracking is not a threat model, it is arithmetic. Crucially it is **NOT** in `docker inspect` — that is the entire reason `USER_PASSWORD` was kept out of `docker_container.env` in Phase 2. `verify-phase3.sh` CHECK 3 compares this hash to Vault's byte for byte |
 
 ## Accepted weaknesses
 
@@ -37,12 +48,29 @@ needs one secret we control end to end, and `terraform/insecure-demo/` needs a
 static value to leak into state as the control group. Two credentials, two
 jobs — not an oversight.
 
-**Phase 3 will be tempted to put the sudo password in `docker_container.env`.**
-It must not. `docker_container` has no write-only argument for `env`, so that
+**Phase 3 was tempted to put the sudo password in `docker_container.env`.**
+It did not. `docker_container` has no write-only argument for `env`, so that
 value would land in `terraform.tfstate` *and* in `docker inspect`, readable by
-anyone in the `docker` group. The target container is therefore provisioned in
-Phase 2 with `PASSWORD_ACCESS=false` and no `USER_PASSWORD`; Ansible sets the
-become password at configure time, from Vault, with `no_log: true`.
+anyone in the `docker` group. The target container is provisioned in Phase 2
+with `PASSWORD_ACCESS=false` and no `USER_PASSWORD`; `ansible/playbook.yml`
+PLAY 2 sets the become password from Vault, with `no_log: true`, using
+`ansible.builtin.user`, which on Alpine feeds `chpasswd --encrypted` on stdin.
+
+**The target re-opens its own hole on every restart.** The image's init script
+appends `deploy ALL=(ALL) NOPASSWD: ALL` to `/etc/sudoers` each time the
+container starts, and the last matching sudoers rule wins. Phase 3 rewrites
+that line, but a `docker restart` — or a WSL reboot, since the container is
+`restart = "unless-stopped"` — puts it back. **Re-run `make ansible-run` after
+any restart**, and treat this as what it is: configuration drift that a real
+fleet would catch with a scheduled compliance run, not a one-shot fix.
+`verify-phase3.sh` CHECK 4 is that compliance run.
+
+**Ansible installs `python3` into the target at runtime.** The image is Alpine
+and ships no interpreter, so PLAY 2 runs `apk add --no-cache python3` through
+`ansible.builtin.raw`. That needs outbound network from the container, and it
+is undone by any `docker rm`. Acceptable in a lab; in production the
+interpreter is part of the image, and a host that needs `raw` to bootstrap
+itself is a host your golden image failed to cover.
 
 **A single human holds all five unseal shares.** Shamir's whole point is split
 custody; a lab on one laptop cannot deliver it.

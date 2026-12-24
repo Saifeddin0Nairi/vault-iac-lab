@@ -1,0 +1,342 @@
+---
+# ══════════════════════════════════════════════════════════════════
+# ansible/playbook.yml — Phase 3
+#
+#   source ./scripts/ansible-approle-env.sh      (from the repo root)
+#   cd ansible && ansible-playbook playbook.yml
+#   or simply:  make ansible-run
+#
+# THE COUNT THAT MATTERS
+#   Phase 1 set secret_id_num_uses=1 on the "ansible" AppRole. This file
+#   performs exactly ONE auth/approle/login, in PLAY 1 task 2. Every other
+#   Vault call in every play uses auth_method: token with the token that
+#   login returned. Add a second vault_login, or move a Vault call into a
+#   play-level `vars:` entry, and the run dies with
+#       Code: 400. * invalid role or secret ID
+#   Measured evidence and the reasoning: docs/phase3-ansible-vault.md §5.
+#
+# WHERE THINGS RUN
+#   PLAY 1 runs on `controller` (localhost, connection=local). That is not
+#   cosmetic. community.hashi_vault MODULES execute on the host the task
+#   targets. Put a vault_kv2_get in PLAY 2 without delegate_to and it runs
+#   INSIDE the target container, where hvac is not installed and where
+#   127.0.0.1:8200 is the container's own loopback, not your Vault.
+#
+# NO SECRET IS EVER TEMPLATED INTO A TASK WITHOUT no_log.
+#   The one deliberate exception is the PUBLIC key, which is printed on
+#   purpose so the contrast is visible in the same output.
+# ══════════════════════════════════════════════════════════════════
+
+# ══════════════════════════════════════════════════════════════════
+# PLAY 1 — authenticate once, fetch, load the agent
+# ══════════════════════════════════════════════════════════════════
+- name: "Phase 3 · PLAY 1 — fetch from Vault (controller only)"
+  hosts: controller
+  gather_facts: false
+
+  vars:
+    # Read from the ENVIRONMENT, never from a file and never from --extra-vars.
+    # --extra-vars would put the SecretID in argv, where /proc/<pid>/cmdline
+    # (mode 0444) exposes it to every local user — threat-model row 4.
+    # The environment is /proc/<pid>/environ, mode 0400 — row 5. Worse than
+    # nothing, better than argv, and it expires in 10 minutes.
+    vault_addr: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ADDR') | default('http://127.0.0.1:8200', true) }}"
+    vault_role_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ROLE_ID') }}"
+    vault_secret_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_SECRET_ID') }}"
+
+    # How long the private key may stay in the agent. Deliberately shorter
+    # than the 60m Vault token: the key is the higher-value credential.
+    ssh_key_ttl_seconds: 900
+
+  tasks:
+    # ── 1. refuse to start half-configured ────────────────────────
+    - name: Refuse to run without a SecretID and an ssh-agent
+      ansible.builtin.assert:
+        that:
+          - vault_role_id | length > 0
+          - vault_secret_id | length > 0
+          - lookup('ansible.builtin.env', 'SSH_AUTH_SOCK') | length > 0
+        fail_msg: >-
+          Missing VAULT_LAB_ROLE_ID, VAULT_LAB_SECRET_ID or SSH_AUTH_SOCK.
+          Run this from the repo root first, in the SAME shell:
+          source ./scripts/ansible-approle-env.sh
+        success_msg: "RoleID, single-use SecretID and an ssh-agent are all present"
+        quiet: true
+
+    # ── 2. THE ONE LOGIN ──────────────────────────────────────────
+    # A login is a write operation, so this task always reports changed.
+    # In --check mode the module does NOT log in and returns an empty
+    # token, which is why `make ansible-check` cannot fetch anything.
+    - name: Authenticate to Vault — the ONE AppRole login of this run
+      community.hashi_vault.vault_login:
+        url: "{{ vault_addr }}"
+        auth_method: approle
+        role_id: "{{ vault_role_id }}"
+        secret_id: "{{ vault_secret_id }}"
+      register: vault_auth
+      no_log: true
+
+    - name: Keep the token, forget the SecretID
+      ansible.builtin.set_fact:
+        vault_token: "{{ vault_auth.login.auth.client_token }}"
+      # cacheable is ABSENT and must stay absent. cacheable: true would write
+      # this token to the fact cache, where no_log does not reach.
+      no_log: true
+
+    # ── 3. the sudo password ──────────────────────────────────────
+    # path is relative to engine_mount_point and excludes /data/ — the module
+    # inserts it. `secret/data/ansible/become` here is a 404, not a 403.
+    #
+    # token_validate: true makes the module call auth/token/lookup-self first.
+    # That path is granted by ansible-policy (Phase 1), and it converts the
+    # confusing "Forbidden" you get from an expired token into a clean
+    # "invalid token" at the first task instead of the third.
+    - name: Fetch the become password from Vault
+      community.hashi_vault.vault_kv2_get:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ vault_token }}"
+        token_validate: true
+        engine_mount_point: secret
+        path: ansible/become
+      register: become_secret
+      no_log: true
+
+    # ── 4. the private key ────────────────────────────────────────
+    - name: Fetch the deploy PRIVATE key from Vault
+      community.hashi_vault.vault_kv2_get:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ vault_token }}"
+        engine_mount_point: secret
+        path: ssh/deploy
+      register: deploy_key
+      no_log: true
+
+    # ── 5. the public key — printed ON PURPOSE ────────────────────
+    # No no_log here, and that is the point. A public key is not a secret;
+    # treating everything as secret teaches nothing. Compare this task's
+    # -vvv output with task 4's.
+    - name: Fetch the deploy PUBLIC key from Vault (not confidential)
+      community.hashi_vault.vault_kv2_get:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ vault_token }}"
+        engine_mount_point: secret
+        path: ssh/deploy-pub
+      register: deploy_pub
+
+    # ── 6. key -> agent, on stdin, never through a file ───────────
+    # This is the honest answer to "Ansible needs the private key on disk".
+    # It does not. The key goes:
+    #   Vault -> HTTPS body -> hvac -> module return value (controller RAM)
+    #         -> this module's stdin -> ssh-agent RAM
+    # No file is created at any point, because ansible.cfg sets
+    # pipelining = true, so the module payload carrying this stdin value is
+    # piped to the interpreter rather than written to ~/.ansible/tmp.
+    # What is left afterwards: the agent's heap, for ssh_key_ttl_seconds.
+    - name: Load the private key into the ssh-agent — stdin only, no file
+      ansible.builtin.command:
+        argv:
+          - ssh-add
+          - -t
+          - "{{ ssh_key_ttl_seconds }}"
+          - "-"
+        stdin: "{{ deploy_key.secret.private_key | trim }}\n"
+        # trim + exactly one newline. The stored value already ends in a
+        # newline because configure.sh wrote it with private_key=@file;
+        # normalising here means a future rotation that drops or doubles it
+        # cannot produce "error loading key: invalid format".
+        stdin_add_newline: false
+      no_log: true
+      changed_when: true
+
+    - name: List the agent's identities — public halves only, safe to print
+      ansible.builtin.command:
+        argv: [ssh-add, -L]
+      register: agent_ids
+      changed_when: false
+
+    # The pair check Phase 2 designed this split for: Terraform installed
+    # secret/ssh/deploy-pub on the host; the agent now holds the private half
+    # of secret/ssh/deploy. If these differ, the keypair has drifted and
+    # ./scripts/configure-phase2.sh repairs it.
+    - name: The loaded key must match the key Terraform installed on the target
+      vars:
+        vault_pub_blob: "{{ (deploy_pub.secret.public_key | trim).split(' ')[1] }}"
+        agent_blobs: "{{ agent_ids.stdout_lines | map('regex_replace', '^(\\S+)\\s+(\\S+).*$', '\\2') | list }}"
+      ansible.builtin.assert:
+        that:
+          - vault_pub_blob in agent_blobs
+        fail_msg: >-
+          The private key from secret/ssh/deploy does not match the public key
+          at secret/ssh/deploy-pub that Terraform installed on the target.
+          Repair the drift:  ./scripts/configure-phase2.sh
+        success_msg: "agent key == secret/ssh/deploy-pub == the key on the target"
+        quiet: true
+
+    # ── 7. hand off the minimum ───────────────────────────────────
+    - name: Publish to PLAY 2 only what PLAY 2 needs
+      ansible.builtin.set_fact:
+        phase3_become_password: "{{ become_secret.secret.password }}"
+        phase3_password_hash: "{{ become_secret.secret.password_hash }}"
+        phase3_target_user: "{{ become_secret.secret.username }}"
+      no_log: true
+
+    - name: What PLAY 1 did, without saying what it fetched
+      ansible.builtin.debug:
+        msg:
+          - "vault            : {{ vault_addr }}"
+          - "approle logins   : 1   (this run, this play, task 2)"
+          - "become password  : fetched, {{ phase3_become_password | length }} chars, never displayed"
+          - "password hash    : {{ phase3_password_hash[0:3] }}...  (algorithm prefix only)"
+          - "private key      : in ssh-agent for {{ ssh_key_ttl_seconds }}s, never written to disk"
+          - "public key       : {{ deploy_pub.secret.public_key | trim }}"
+
+# ══════════════════════════════════════════════════════════════════
+# PLAY 2 — make sudo real on the target
+# ══════════════════════════════════════════════════════════════════
+# The target was created by Phase 2 with SUDO_ACCESS=true and NO
+# USER_PASSWORD, so the image's init appended
+#     deploy ALL=(ALL) NOPASSWD: ALL
+# to /etc/sudoers. Until that line changes, ansible_become_password is
+# decoration — sudo never asks, so a wrong password would work just as well
+# as a right one. Setting a password is only half the job; task 5 is the
+# other half.
+# ══════════════════════════════════════════════════════════════════
+- name: "Phase 3 · PLAY 2 — configure the target with the Vault password"
+  hosts: ssh_targets
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Adopt the Vault-fetched become password for this play
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ hostvars['localhost'].phase3_become_password }}"
+      no_log: true
+
+    # ── 2. Alpine ships no python3 ────────────────────────────────
+    # raw is the only module that does not need an interpreter. On the FIRST
+    # run sudo is still passwordless, so this works either way; on later runs
+    # the password set above is what gets it through.
+    - name: Bootstrap python3 on the target (the image has none)
+      ansible.builtin.raw: command -v python3 >/dev/null 2>&1 || apk add --no-cache python3
+      become: true
+      register: py_bootstrap
+      changed_when: "'Installing' in (py_bootstrap.stdout | default(''))"
+
+    - name: Gather facts now that an interpreter exists
+      ansible.builtin.setup:
+
+    # ── 4. the password, from the hash Vault holds ────────────────
+    # On Alpine ansible.builtin.user takes the BusyBox code path and runs
+    #     chpasswd --encrypted
+    # with "user:hash" on STDIN — never in argv. Verified in
+    # ansible/modules/user.py, class BusyBox.modify_user().
+    #
+    # The hash is pre-computed by scripts/configure-phase3.sh with a FIXED
+    # salt stored next to it in Vault. That is what makes this task
+    # idempotent: hashing here with a random salt would produce a different
+    # string every run and report changed forever.
+    - name: Set the deploy user's password from the hash Vault holds
+      ansible.builtin.user:
+        name: "{{ hostvars['localhost'].phase3_target_user }}"
+        password: "{{ hostvars['localhost'].phase3_password_hash }}"
+        update_password: always
+      become: true
+      no_log: true
+
+    # ── 5. make sudo ASK ──────────────────────────────────────────
+    # `replace`, not `lineinfile`: the container's init APPENDS the NOPASSWD
+    # line on every start, so after a few restarts there can be several. Only
+    # the LAST matching sudoers rule wins, and lineinfile would edit only one
+    # of them. replace rewrites every occurrence.
+    #
+    # validate runs visudo -cf on a temp copy BEFORE the file is moved into
+    # place. Without it, one bad regex locks root out of a container you can
+    # still docker exec into — but on a real host it is unrecoverable.
+    - name: Make sudo actually ask for a password
+      ansible.builtin.replace:
+        path: /etc/sudoers
+        regexp: '^{{ hostvars["localhost"].phase3_target_user }}[ \t]+ALL=\(ALL\)[ \t]+NOPASSWD:[ \t]*ALL[ \t]*$'
+        replace: '{{ hostvars["localhost"].phase3_target_user }} ALL=(ALL) ALL'
+        validate: 'visudo -cf %s'
+      become: true
+      register: sudoers_hardened
+
+    # ── 6. prove it ───────────────────────────────────────────────
+    # -k drops any cached sudo timestamp, -n refuses to prompt. If sudo were
+    # still passwordless this exits 0 and the task FAILS on purpose.
+    - name: sudo must now REFUSE to run without a password
+      ansible.builtin.command:
+        argv: [sudo, -k, -n, /bin/true]
+      become: false
+      register: sudo_nopass
+      changed_when: false
+      failed_when: sudo_nopass.rc == 0
+
+    # ── 7. and a real privileged write, authenticated by Vault ────
+    - name: A privileged action that only the Vault password can authorise
+      ansible.builtin.copy:
+        dest: /etc/vault-lab-phase3.stamp
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Written by ansible/playbook.yml, Phase 3.
+          # Nothing on this line is secret; that is the point.
+          become_password_source = vault kv get secret/ansible/become
+          vault_policy           = ansible-policy
+          approle                = ansible
+          deploy_public_key      = {{ hostvars['localhost'].deploy_pub.secret.public_key | trim }}
+          configured_at          = {{ ansible_date_time.iso8601 }}
+      become: true
+
+    - name: What PLAY 2 changed
+      ansible.builtin.debug:
+        msg:
+          - "sudoers rewritten : {{ sudoers_hardened.changed }}   (false on a re-run == idempotent)"
+          - "sudo -n           : refused, rc={{ sudo_nopass.rc }}  <- least privilege is now real"
+          - "stamp             : /etc/vault-lab-phase3.stamp written as root"
+          - "CAVEAT            : the image re-appends the NOPASSWD line on every"
+          - "                    container restart. Re-run this play after `docker restart`."
+
+# ══════════════════════════════════════════════════════════════════
+# PLAY 3 — destroy what this run created
+# ══════════════════════════════════════════════════════════════════
+- name: "Phase 3 · PLAY 3 — revoke, don't wait for expiry"
+  hosts: controller
+  gather_facts: false
+
+  vars:
+    vault_addr: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ADDR') | default('http://127.0.0.1:8200', true) }}"
+
+  tasks:
+    # A 60-minute token that finished its work in 20 seconds is 59 minutes
+    # of unnecessary exposure. ansible-policy grants auth/token/revoke-self
+    # precisely so a run can end its own session.
+    - name: Revoke the Vault token this run minted
+      community.hashi_vault.vault_write:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ vault_token }}"
+        path: auth/token/revoke-self
+        data: {}
+      no_log: true
+
+    # Only ever touches the throwaway agent that ansible-approle-env.sh
+    # started. If you are using your own agent, VAULT_LAB_AGENT_PID is empty
+    # and this is skipped, so your personal keys are never dropped.
+    - name: Drop the deploy key from the lab ssh-agent
+      ansible.builtin.command:
+        argv: [ssh-add, -D]
+      when: lookup('ansible.builtin.env', 'VAULT_LAB_AGENT_PID') | length > 0
+      changed_when: true
+
+    - name: Nothing survives this play
+      ansible.builtin.debug:
+        msg:
+          - "vault token   : revoked (auth/token/revoke-self)"
+          - "ssh-agent     : identities dropped"
+          - "secret_id     : already burned by the single login — it was num_uses=1"
+          - "on disk       : nothing. Prove it:  ./scripts/verify-phase3.sh"

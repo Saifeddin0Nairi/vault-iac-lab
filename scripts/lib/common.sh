@@ -268,3 +268,50 @@ vault_db_connection_exists() {
 vault_db_role_exists() {
   vault read -format=json "${VAULT_DB_MOUNT}/roles/${VAULT_DB_ROLE}" >/dev/null 2>&1
 }
+
+# ══════════════════════════════════════════════════════════════════
+# PHASE 3 — Ansible
+# ══════════════════════════════════════════════════════════════════
+
+# Vault-side names. Reused verbatim by vault/ansible-policy.hcl,
+# scripts/configure-phase3.sh, scripts/verify-phase3.sh and
+# ansible/playbook.yml. Change one and you must change all four.
+ANSIBLE_APPROLE="ansible"
+VAULT_BECOME_KV="ansible/become"
+VAULT_BECOME_PATH="secret/${VAULT_BECOME_KV}"
+VAULT_BECOME_DATA_PATH="secret/data/${VAULT_BECOME_KV}"
+
+# Target host. These mirror terraform/variables.tf defaults
+# (ssh_target_name, ssh_target_user, ssh_target_port) and
+# ansible/inventory/inventory.ini. Terraform owns the container; Phase 3
+# only consumes it.
+SSH_TARGET_CONTAINER="vault-lab-ssh-target"
+SSH_TARGET_USER="deploy"
+SSH_TARGET_ADDR="127.0.0.1"
+SSH_TARGET_PORT="2222"
+
+# Kept out of ~/.ssh so that resetting it after a container rebuild cannot
+# damage your real known_hosts. ansible/ansible.cfg points ssh at this file.
+LAB_KNOWN_HOSTS="$VAULT_LAB_HOME/known_hosts"
+
+# Written as root by ansible/playbook.yml PLAY 2 using the become password
+# from Vault. Its existence is the proof that the password worked.
+PHASE3_STAMP="/etc/vault-lab-phase3.stamp"
+
+# Sibling of lab_container_running() and pg_container_running(). The SSH
+# target is created by Terraform, not by compose, so this inspects the
+# container by name rather than going through `compose ps`.
+ssh_target_running() {
+  [[ "$(docker inspect -f '{{.State.Running}}' "$SSH_TARGET_CONTAINER" 2>/dev/null)" == "true" ]]
+}
+
+# Run a command inside the SSH target as root, stdin-safe.
+target_exec() { docker exec -i "$SSH_TARGET_CONTAINER" "$@"; }
+
+# Same, but as the unprivileged deploy account. `docker exec -u`, NOT `su`:
+# Alpine's `su` is a BusyBox applet whose option set differs from shadow's,
+# so `su -s /bin/sh deploy -c ...` is not portable between them. Letting
+# docker pick the uid sidesteps the question.
+target_exec_user() { docker exec -i -u "$SSH_TARGET_USER" "$SSH_TARGET_CONTAINER" "$@"; }
+
+become_secret_exists() { vault kv get -format=json "$VAULT_BECOME_PATH" >/dev/null 2>&1; }

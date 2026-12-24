@@ -75,6 +75,9 @@ jobs:
       - name: "Week 2: Terraform logs in to Vault"
         run: ./tools/lab.sh week2
 
+      - name: "Week 3: Ansible reads its secrets from Vault"
+        run: ./tools/lab.sh week3
+
       # 6. Evidence: the output of every step, kept even when a step fails.
       #    It is scanned first, because anyone who can read the run can download it.
       - name: Scan the evidence for secrets

@@ -4,7 +4,8 @@
 SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 .PHONY: help prereqs up dev bootstrap resume configure verify rotate status logs seal down clean-hooks hooks scan \
-        configure2 verify2 verify-all verify-static psql tf-init tf-plan tf-apply tf-destroy tf-deny tf-insecure tf-insecure-clean tf-state tf-leases tf-clean-leases
+        configure2 verify2 verify-all verify-static psql tf-init tf-plan tf-apply tf-destroy tf-deny tf-insecure tf-insecure-clean tf-state tf-leases tf-clean-leases \
+        configure3 verify3 ansible-deps ansible-run ansible-check ansible-lookup ansible-deny ansible-leak ansible-leak-clean ansible-agent-stop ansible-facts
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z0-9_/.-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -67,9 +68,90 @@ configure2: vault/.env  ## Postgres + database secrets engine + Phase 2 policy p
 verify2:  ## Phase 2 checks — CHECK 4 MUST fail
 	./scripts/verify-phase2.sh
 
+# ══ Phase 3 ═══════════════════════════════════════════════════════
+
+configure3:  ## secret/ansible/become (operator only) + the Phase 3 policy paths
+	./scripts/configure-phase3.sh
+
+ansible-deps:  ## Install community.hashi_vault into ansible/collections/
+	cd ansible && ansible-galaxy collection install -r requirements.yml
+	cd ansible && ansible-galaxy collection list community.hashi_vault
+	@echo
+	@echo "hvac was NOT installed by the line above — it is a Python library,"
+	@echo "not a Galaxy collection, and it must be importable by the SAME"
+	@echo "interpreter that runs ansible-core:"
+	@echo "    pipx install:  pipx inject ansible-core hvac"
+	@echo "    venv install:  <venv>/bin/pip install hvac"
+	@echo "If it is missing, the first Vault task fails with:"
+	@echo "    Failed to import the required Python library (hvac) on ..."
+
+# Every run mints its OWN single-use SecretID and its own throwaway ssh-agent.
+# The playbook performs exactly ONE auth/approle/login; sourcing once and
+# running the playbook twice fails the second time, by design. Same rule as
+# make tf-plan / make tf-apply, for the same reason.
+ansible-run:  ## Fetch the sudo password + deploy key from Vault and configure the target
+	source ./scripts/ansible-approle-env.sh && cd ansible && ansible-playbook playbook.yml
+
+ansible-check:  ## Dry run. NOTE: vault_login does not log in in check mode, so nothing is fetched.
+	source ./scripts/ansible-approle-env.sh && cd ansible && ansible-playbook --check playbook.yml || true
+	@echo
+	@echo "A --check run cannot prove Phase 3: community.hashi_vault.vault_login"
+	@echo "returns an EMPTY token in check mode, so no secret is ever read."
+
+ansible-lookup:  ## The same fetch written with the lookup plugin instead of the module
+	source ./scripts/ansible-approle-env.sh && cd ansible && ansible-playbook playbooks/lookup-variant.yml
+
+ansible-deny:  ## MUST FAIL: prove the terraform AppRole cannot read the become password
+	@source ./scripts/ansible-approle-env.sh terraform && \
+	 if (cd ansible && ansible-playbook playbooks/deny-demo.yml); then \
+	   echo "FAIL — the play succeeded. tf-policy is too wide."; exit 1; \
+	 else \
+	   echo "PASS — denied with 403, as designed."; \
+	 fi
+
+ansible-leak:  ## The control group: the SAME fetch with no_log OFF, at -vvv. Prints a live secret.
+	@echo "This prints a LIVE sudo password and a LIVE Vault token. Do not screen-share."
+	@echo
+	source ./scripts/ansible-approle-env.sh && cd ansible && \
+	  ANSIBLE_LOG_PATH=ansible.log ansible-playbook -vvv playbooks/leak-demo.yml
+	@echo
+	@echo "── what landed in ansible/ansible.log, key names only ──"
+	@grep -Eo '"(password|password_hash|secret_id)"[[:space:]]*:[[:space:]]*"[^"]+"' ansible/ansible.log 2>/dev/null \
+	  | sed -E 's/:.*/: <redacted here, but it is right there in the file>/' | sort -u \
+	  || echo "(no match — check that ansible/ansible.log exists)"
+	@echo
+	@echo "Now:  make ansible-leak-clean"
+
+ansible-leak-clean:  ## Shred the leaky log
+	@shred -u ansible/ansible.log 2>/dev/null || rm -f ansible/ansible.log
+	@echo "shredded. shred is best-effort on a journalling FS inside a WSL2 VHDX."
+	@echo "Rotate what was exposed:  ./scripts/configure-phase3.sh --rotate && make ansible-run"
+
+ansible-agent-stop:  ## Kill the throwaway ssh-agent this shell started
+	@if [ -n "$$VAULT_LAB_AGENT_PID" ]; then \
+	   SSH_AGENT_PID=$$VAULT_LAB_AGENT_PID ssh-agent -k >/dev/null 2>&1 || true; \
+	   echo "killed lab ssh-agent $$VAULT_LAB_AGENT_PID — SSH_AUTH_SOCK in this shell is now stale"; \
+	 else \
+	   echo "no lab agent in this shell (VAULT_LAB_AGENT_PID is unset)"; \
+	 fi
+
+ansible-facts:  ## Show every place an Ansible run can leave a secret on THIS machine
+	@echo "── controller ──"
+	@printf '  %-34s %s\n' "*.retry in repo:"        "$$(find . -name '*.retry' -not -path './.git/*' 2>/dev/null | wc -l)"
+	@printf '  %-34s %s\n' "ansible*.log in repo:"   "$$(find . -maxdepth 2 -name 'ansible*.log' 2>/dev/null | wc -l)"
+	@printf '  %-34s %s\n' "~/.ansible/tmp payloads:" "$$(find ~/.ansible/tmp -name 'AnsiballZ_*' 2>/dev/null | wc -l)"
+	@printf '  %-34s %s\n' "~/.ansible/cp sockets:"  "$$(find ~/.ansible/cp -type s 2>/dev/null | wc -l)"
+	@printf '  %-34s %s\n' "on-disk fact caches:"    "$$(find ~/.ansible -maxdepth 2 -type d -name 'fact_cache*' 2>/dev/null | wc -l)"
+	@printf '  %-34s %s\n' "ANSIBLE_LOG_PATH:"       "$${ANSIBLE_LOG_PATH:-<unset, correct>}"
+	@printf '  %-34s %s\n' "agent identities:"       "$$(ssh-add -l 2>/dev/null | wc -l)"
+	@echo "  every number above should be 0. See docs/threat-model.md rows 21-27."
+
+verify3:  ## Phase 3 checks — CHECK 2 MUST fail
+	./scripts/verify-phase3.sh
+
 # ══ The gate ══════════════════════════════════════════════════════
 
-verify-all:  ## THE ONE COMMAND: toolchain, repo, runtime, Phase 1, Phase 2, git
+verify-all:  ## THE ONE COMMAND: toolchain, repo, runtime, Phase 1, Phase 2, Phase 3, git
 	./scripts/verify-all.sh
 
 verify-static:  ## Repo checks only — no Docker, no Vault. Run right after merging.

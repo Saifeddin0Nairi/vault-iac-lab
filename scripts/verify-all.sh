@@ -13,11 +13,12 @@
 #   E  PHASE 1            delegates to verify-phase1.sh   (CHECK 3 must fail)
 #   F  PHASE 2            delegates to verify-phase2.sh   (CHECK 4 must fail)
 #   G  git hygiene        no secret ever entered the index
+#   H  PHASE 3            delegates to verify-phase3.sh   (CHECK 2 must fail)
 #
 # Usage:
 #   ./scripts/verify-all.sh            everything (needs Docker + a Vault token)
 #   ./scripts/verify-all.sh --static   A, B and G only — no Docker, no Vault.
-#                                      Run this straight after merging Phase 2.
+#                                      Run this straight after merging a phase.
 #   ./scripts/verify-all.sh --help
 # ══════════════════════════════════════════════════════════════════
 set -uo pipefail
@@ -38,12 +39,12 @@ usage() {
   cat <<'USAGE'
 verify-all.sh — one command, whole-lab verification.
 
-  ./scripts/verify-all.sh            all seven sections
+  ./scripts/verify-all.sh            all eight sections
   ./scripts/verify-all.sh --static   sections A, B, G only (no Docker or Vault needed)
   ./scripts/verify-all.sh --help
 
-Exit 0 means: files intact, Vault and Postgres healthy, Phase 1 green,
-Phase 2 green, both must-fail denials still denied, nothing secret in git.
+Exit 0 means: files intact, Vault and Postgres healthy, Phases 1, 2 and 3
+green, all three must-fail denials still denied, nothing secret in git.
 USAGE
 }
 
@@ -105,6 +106,55 @@ section_toolchain() {
     bad "terraform is MISSING — sudo apt-get install -y terraform"
   fi
 
+  # ── Phase 3 ────────────────────────────────────────────────────
+  # community.hashi_vault 7.x declares requires_ansible '>=2.17.0' in its
+  # meta/runtime.yml. Ubuntu 24.04's apt ansible-core is 2.16, so the
+  # collection install fails there — and it fails at INSTALL time with a
+  # message about ansible versions, not at run time, which sends people
+  # looking in the wrong place.
+  if have ansible-playbook; then
+    local av
+    av="$(ansible --version 2>/dev/null | head -1 | sed -E 's/^ansible \[core ([0-9.]+)\].*/\1/')"
+    if [[ -n "$av" ]] && ver_ge "$av" "2.17.0"; then
+      good "ansible-core $av  (>= 2.17 required by community.hashi_vault 7.x)"
+    else
+      bad "ansible-core ${av:-unknown} is too old — 2.17.0 or newer required"
+      note "pipx install --include-deps ansible   (see docs/phase3-ansible-vault.md §2)"
+    fi
+
+    # hvac must be importable by the interpreter ANSIBLE uses, which is not
+    # necessarily the python3 first on your PATH. With pipx it never is.
+    local pyint
+    pyint="$(ansible --version 2>/dev/null | grep 'python version' | sed -E 's/.*\((\/[^)]*)\)[[:space:]]*$/\1/')"
+    if [[ -x "$pyint" ]]; then
+      if "$pyint" -c 'import hvac' >/dev/null 2>&1; then
+        # hvac 2.x dropped hvac.__version__; ask the package metadata instead.
+        local hvv
+        hvv="$("$pyint" -c 'import importlib.metadata as m; print(m.version("hvac"))' 2>/dev/null)"
+        if [[ -n "$hvv" ]] && ver_ge "$hvv" "1.2.1"; then
+          good "hvac $hvv importable by ansible's interpreter  (>= 1.2.1 required)"
+        else
+          bad "hvac ${hvv:-unknown} is older than the 1.2.1 the collection requires"
+          note "$pyint -m pip install --upgrade hvac"
+        fi
+      else
+        bad "hvac is NOT importable by $pyint — every Vault task will fail"
+        note "pipx inject ansible-core hvac      (or: $pyint -m pip install hvac)"
+      fi
+    else
+      soft "could not determine ansible's python interpreter — hvac unchecked"
+    fi
+
+    if (cd "$REPO_ROOT/ansible" 2>/dev/null && ansible-galaxy collection list community.hashi_vault 2>/dev/null | grep 'community\.hashi_vault' >/dev/null); then
+      good "collection community.hashi_vault installed  ($(cd "$REPO_ROOT/ansible" && ansible-galaxy collection list community.hashi_vault 2>/dev/null | awk '/community\.hashi_vault/{print $2; exit}'))"
+    else
+      bad "community.hashi_vault is not installed — make ansible-deps"
+    fi
+  else
+    bad "ansible-playbook is MISSING — 00-install-prereqs.sh does NOT install Ansible"
+    note "see docs/phase3-ansible-vault.md §2 for the exact install commands"
+  fi
+
   for c in shellcheck gitleaks pre-commit; do
     if have "$c"; then good "$c present (optional)"; else soft "$c not installed — its checks below are skipped"; fi
   done
@@ -121,6 +171,11 @@ EXPECTED_FILES=(
   "scripts/configure-phase2.sh" "scripts/lib/common.sh" "scripts/teardown.sh"
   "scripts/tf-approle-env.sh" "scripts/verify-all.sh" "scripts/verify-phase1.sh"
   "scripts/verify-phase2.sh"
+  "scripts/configure-phase3.sh" "scripts/verify-phase3.sh" "scripts/ansible-approle-env.sh"
+  "ansible/ansible.cfg" "ansible/requirements.yml" "ansible/inventory/inventory.ini"
+  "ansible/playbook.yml" "ansible/playbooks/lookup-variant.yml"
+  "ansible/playbooks/deny-demo.yml" "ansible/playbooks/leak-demo.yml"
+  "docs/phase3-ansible-vault.md"
   "terraform/main.tf" "terraform/outputs.tf" "terraform/terraform.tfvars.example"
   "terraform/variables.tf" "terraform/versions.tf"
   "terraform/deny-demo/main.tf" "terraform/insecure-demo/main.tf"
@@ -138,9 +193,10 @@ section_repo() {
   if (( ${#missing[@]} == 0 )); then
     good "all ${#EXPECTED_FILES[@]} expected files present"
   else
-    bad "${#missing[@]} file(s) missing — the Phase 2 merge is incomplete"
+    bad "${#missing[@]} file(s) missing — a phase merge is incomplete"
     printf '        %s\n' "${missing[@]}"
-    note "re-extract: tar -xzf ~/vault-iac-lab-phase2.tar.gz -C \$HOME"
+    note "re-extract the newest archive you were given, e.g.:"
+    note "  tar -xzf ~/vault-iac-lab-phase3.tar.gz -C \$HOME && chmod +x ~/vault-iac-lab/scripts/*.sh"
   fi
 
   local notexec=()
@@ -209,6 +265,48 @@ section_repo() {
     bad "tf-policy.hcl is wrong — it must grant database/creds/terraform and ssh/deploy-pub, and must NOT grant secret/data/ssh/deploy"
   fi
 
+  # The Phase 3 policy paths must be in the file on disk, and must NOT have
+  # leaked into tf-policy — that would silently break the Phase 3 must-fail.
+  if grep -q 'secret/data/ansible/become' "$REPO_ROOT/vault/ansible-policy.hcl" \
+     && grep -q 'secret/metadata/ansible/become' "$REPO_ROOT/vault/ansible-policy.hcl"; then
+    good "ansible-policy.hcl carries the Phase 3 become paths"
+  else
+    bad "ansible-policy.hcl is missing secret/{data,metadata}/ansible/become"
+  fi
+  if grep -qE '^path "secret/(data|metadata)/ansible/become"' "$REPO_ROOT/vault/tf-policy.hcl"; then
+    bad "tf-policy.hcl GRANTS the become password — the Phase 3 must-fail cannot fail"
+  else
+    good "tf-policy.hcl still does NOT grant the become password"
+  fi
+
+  # Every playbook must at least parse. --syntax-check needs the collection,
+  # so it is skipped rather than failed when Ansible is not set up yet.
+  if have ansible-playbook; then
+    local pb pbfail=()
+    for pb in playbook.yml playbooks/lookup-variant.yml playbooks/deny-demo.yml playbooks/leak-demo.yml; do
+      (cd "$REPO_ROOT/ansible" && ansible-playbook --syntax-check "$pb" >/dev/null 2>&1) || pbfail+=("$pb")
+    done
+    if (( ${#pbfail[@]} == 0 )); then
+      good "ansible-playbook --syntax-check clean on all 4 playbooks"
+    else
+      bad "syntax-check failed: ${pbfail[*]}"
+      note "see the error: cd ansible && ansible-playbook --syntax-check ${pbfail[0]}"
+    fi
+  else
+    soft "ansible-playbook not installed — playbook syntax unchecked"
+  fi
+
+  # ansible.cfg is the file that keeps secrets out of temp files and logs.
+  # A silent edit here undoes Phase 3 without breaking anything visibly.
+  local acfg="$REPO_ROOT/ansible/ansible.cfg" acfg_ok=1 want
+  if [[ -f "$acfg" ]]; then
+    for want in 'pipelining *= *true' 'fact_caching *= *memory' 'retry_files_enabled *= *false'; do
+      grep -Eq "^[[:space:]]*$want" "$acfg" || { bad "ansible/ansible.cfg lost: $want"; acfg_ok=0; }
+    done
+    grep -Eq '^[[:space:]]*log_path *=' "$acfg" && { bad "ansible/ansible.cfg sets log_path — task results would be written in cleartext"; acfg_ok=0; }
+    (( acfg_ok )) && good "ansible/ansible.cfg still sets pipelining, fact_caching, retry_files and no log_path"
+  fi
+
   if have terraform; then
     if terraform fmt -check -recursive "$REPO_ROOT/terraform" >/dev/null 2>&1; then
       good "terraform fmt -check clean"
@@ -225,17 +323,23 @@ section_repo() {
     else bad "missing .terraform.lock.hcl — run: make tf-init"; fi
   fi
 
-  if [[ -f "$REPO_ROOT/phase2-manifest.sha256" ]]; then
+  # Newest manifest wins. phase2-manifest.sha256 is kept as a historical
+  # record but stops being the reference once Phase 3 has edited five of the
+  # files it covers.
+  local manifest=""
+  [[ -f "$REPO_ROOT/phase2-manifest.sha256" ]] && manifest="phase2-manifest.sha256"
+  [[ -f "$REPO_ROOT/phase3-manifest.sha256" ]] && manifest="phase3-manifest.sha256"
+  if [[ -n "$manifest" ]]; then
     local bad_count
-    bad_count="$( (cd "$REPO_ROOT" && sha256sum -c phase2-manifest.sha256 2>/dev/null | grep -c ': FAILED' ) || true )"
+    bad_count="$( (cd "$REPO_ROOT" && sha256sum -c "$manifest" 2>/dev/null | grep -c ': FAILED' ) || true )"
     if [[ "$bad_count" == "0" ]]; then
-      good "phase2-manifest.sha256: every shipped file byte-identical to what was delivered"
+      good "$manifest: every shipped file byte-identical to what was delivered"
     else
-      soft "$bad_count file(s) differ from the shipped manifest — expected if you have edited them since"
-      note "see which: cd $REPO_ROOT && sha256sum -c phase2-manifest.sha256 | grep FAILED"
+      soft "$bad_count file(s) differ from $manifest — expected if you have edited them since"
+      note "see which: cd $REPO_ROOT && sha256sum -c $manifest | grep FAILED"
     fi
   else
-    soft "phase2-manifest.sha256 not present — integrity of the merge unverified"
+    soft "no shipped manifest present — integrity of the merge unverified"
   fi
 }
 
@@ -410,7 +514,7 @@ main() {
   banner "vault-iac-lab — full verification"
   printf '  repo : %s\n' "$REPO_ROOT"
   printf '  vault: %s\n' "$VAULT_ADDR"
-  printf '  mode : %s\n' "$( (( STATIC_ONLY )) && echo 'static only (A, B, G)' || echo 'full (A-G)' )"
+  printf '  mode : %s\n' "$( (( STATIC_ONLY )) && echo 'static only (A, B, G)' || echo 'full (A-H)' )"
 
   section_toolchain
   section_repo
@@ -439,6 +543,19 @@ main() {
 
   section_git
 
+  # H runs after G so the section letters stay in output order. It is still
+  # gated on the same runtime check as E and F: without a working Vault it
+  # cannot prove anything, and a skipped proof must not read as a pass.
+  sec "H — PHASE 3"
+  if (( STATIC_ONLY )); then
+    soft "skipped (--static)"
+  elif (( runtime_ok )); then
+    if "$SCRIPT_DIR/verify-phase3.sh"; then good "verify-phase3.sh exited 0"
+    else bad "verify-phase3.sh FAILED — read its FAIL lines above"; fi
+  else
+    bad "not run: section C could not establish a working Vault. Fix that first."
+  fi
+
   printf '\n'
   hr
   printf '  %d passed   %d failed   %d skipped\n' "$PASSED" "$FAILED" "$SKIPPED"
@@ -447,7 +564,7 @@ main() {
     if (( STATIC_ONLY )); then
       banner "STATIC CHECKS PASSED — now run without --static"
     else
-      banner "EVERYTHING VERIFIED — Phase 1 and Phase 2 are complete"
+      banner "EVERYTHING VERIFIED — Phases 1, 2 and 3 are complete"
     fi
   else
     printf '\n  Failures, in the order to fix them:\n'

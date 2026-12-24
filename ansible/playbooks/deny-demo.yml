@@ -1,0 +1,77 @@
+---
+# ══════════════════════════════════════════════════════════════════
+# ansible/playbooks/deny-demo.yml — Phase 3, THE MUST-FAIL
+#
+#   make ansible-deny
+#
+# This playbook is EXPECTED TO FAIL. A successful run means least
+# privilege is broken and Phase 3 is not done.
+#
+# It authenticates as the TERRAFORM AppRole — which is a legitimate,
+# fully working machine identity in this lab — and asks for the one thing
+# it must never have: the sudo password Ansible uses to become root on the
+# target. tf-policy does not list secret/data/ansible/become, and Vault is
+# deny-by-default, so this returns 403.
+#
+# The sibling of terraform/deny-demo/main.tf, and it proves the mirror
+# image: Phase 2 showed Terraform cannot read Ansible's private key,
+# Phase 3 shows Terraform cannot read Ansible's become password either.
+#
+# EXPECTED failure message (module form):
+#   Forbidden: Permission Denied to path ['ansible/become'].
+# ══════════════════════════════════════════════════════════════════
+
+- name: "Phase 3 · deny-demo — terraform AppRole reaching for the become password"
+  hosts: controller
+  gather_facts: false
+
+  vars:
+    vault_addr: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ADDR') | default('http://127.0.0.1:8200', true) }}"
+    vault_role_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ROLE_ID') }}"
+    vault_secret_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_SECRET_ID') }}"
+
+  tasks:
+    - name: Refuse to run without the TERRAFORM AppRole in the environment
+      ansible.builtin.assert:
+        that:
+          - vault_role_id | length > 0
+          - vault_secret_id | length > 0
+        fail_msg: >-
+          Run this first, in the same shell:
+          source ./scripts/ansible-approle-env.sh terraform
+        quiet: true
+
+    # This SUCCEEDS. auth/approle/login is unauthenticated by design — any
+    # holder of a valid RoleID + SecretID gets a token. Authentication is
+    # not authorisation, and this play is about the difference.
+    - name: Authenticate as terraform (this part is allowed)
+      community.hashi_vault.vault_login:
+        url: "{{ vault_addr }}"
+        auth_method: approle
+        role_id: "{{ vault_role_id }}"
+        secret_id: "{{ vault_secret_id }}"
+      register: tf_auth
+      no_log: true
+
+    - name: Confirm the token really is the terraform role
+      ansible.builtin.debug:
+        msg: "authenticated, token policies = {{ tf_auth.login.auth.policies | default(['?']) | join(',') }}"
+
+    # This MUST FAIL with 403.
+    - name: MUST FAIL — read the become password with the terraform token
+      community.hashi_vault.vault_kv2_get:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ tf_auth.login.auth.client_token }}"
+        engine_mount_point: secret
+        path: ansible/become
+      register: forbidden
+      no_log: true
+
+    # Reached only if the read succeeded, which is the failure case.
+    - name: LEAST PRIVILEGE IS BROKEN
+      ansible.builtin.fail:
+        msg: >-
+          The terraform AppRole READ secret/ansible/become. tf-policy is too
+          wide. Check:  vault policy read tf-policy
+          — secret/data/ansible/become must be absent.

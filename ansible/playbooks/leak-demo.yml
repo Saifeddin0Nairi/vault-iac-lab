@@ -1,0 +1,116 @@
+---
+# ══════════════════════════════════════════════════════════════════
+# ansible/playbooks/leak-demo.yml — Phase 3, THE CONTROL GROUP
+#
+#   make ansible-leak          then    make ansible-leak-clean
+#
+# The Ansible sibling of terraform/insecure-demo/. It fetches exactly the
+# same secret twice — once WITHOUT no_log and once WITH it — inside one
+# run, so the -vvv output shows the leaked value and the protected value
+# a few lines apart. That contrast is the screenshot.
+#
+# THIS PLAYBOOK DELIBERATELY PRINTS A LIVE CREDENTIAL.
+#   - Do not run it with a shared screen.
+#   - `make ansible-leak` writes ansible/ansible.log; that file then holds
+#     the sudo password of your target host in cleartext, forever, with no
+#     rotation. It is gitignored, which is a seatbelt, not a control.
+#   - `make ansible-leak-clean` shreds it. Run it. Then rotate:
+#         ./scripts/configure-phase3.sh --rotate && make ansible-run
+# ══════════════════════════════════════════════════════════════════
+
+- name: "Phase 3 · leak-demo — the same secret, with and without no_log"
+  hosts: controller
+  gather_facts: false
+
+  vars:
+    vault_addr: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ADDR') | default('http://127.0.0.1:8200', true) }}"
+    vault_role_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ROLE_ID') }}"
+    vault_secret_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_SECRET_ID') }}"
+
+  tasks:
+    - name: Refuse to run without a SecretID
+      ansible.builtin.assert:
+        that:
+          - vault_role_id | length > 0
+          - vault_secret_id | length > 0
+        fail_msg: "source ./scripts/ansible-approle-env.sh"
+        quiet: true
+
+    # ── LEAK 1: the TOKEN COMING BACK ─────────────────────────────
+    # Correct your instinct here, because mine was wrong first. At -vvv the
+    # SecretID going IN is NOT printed: the collection marks secret_id
+    # no_log=True in its own argument spec, so module_args shows
+    #     "secret_id": "VALUE_SPECIFIED_IN_NO_LOG_PARAMETER"
+    # even with no task-level no_log. role_id IS printed, correctly — it is
+    # an identifier, not a credential.
+    #
+    # What leaks is the RETURN: login.auth.client_token, in full. A module's
+    # return value gets no automatic protection, and that token carries
+    # ansible-policy for the next 60 minutes. Argspec no_log protects
+    # arguments; task no_log protects results. You need both, and only one
+    # of them is automatic.
+    - name: "LEAKS — vault_login with no_log OFF (watch client_token at -vvv)"
+      community.hashi_vault.vault_login:
+        url: "{{ vault_addr }}"
+        auth_method: approle
+        role_id: "{{ vault_role_id }}"
+        secret_id: "{{ vault_secret_id }}"
+      register: leaky_auth
+
+    # ── LEAK 2: the SECRET COMING OUT ─────────────────────────────
+    # No no_log. The kv2 response, including every field of
+    # secret/ansible/become, is printed as the task result at -vvv and
+    # written to ANSIBLE_LOG_PATH if one is set.
+    - name: "LEAKS — vault_kv2_get with no_log OFF (watch the password at -vvv)"
+      community.hashi_vault.vault_kv2_get:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ leaky_auth.login.auth.client_token }}"
+        engine_mount_point: secret
+        path: ansible/become
+      register: leaky_secret
+
+    # ── LEAK 3: the one everybody actually does ───────────────────
+    # A debug task added "just to check it worked", left in, and then run
+    # by CI into a build log with a different retention policy from Vault's.
+    - name: "LEAKS — the debug task you told yourself you would delete"
+      ansible.builtin.debug:
+        var: leaky_secret.secret
+
+    # ── PROTECTED: the same read, done properly ───────────────────
+    # Identical module, identical arguments, identical value. The only
+    # difference is one line. At -vvv this prints:
+    #   "the output has been hidden due to the fact that 'no_log: true' was specified"
+    - name: "PROTECTED — the identical read WITH no_log"
+      community.hashi_vault.vault_kv2_get:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ leaky_auth.login.auth.client_token }}"
+        engine_mount_point: secret
+        path: ansible/become
+      register: safe_secret
+      no_log: true
+
+    - name: "PROTECTED — proving the value is there without showing it"
+      ansible.builtin.debug:
+        msg: >-
+          same password, {{ safe_secret.secret.password | length }} characters,
+          sha256 prefix {{ (safe_secret.secret.password | hash('sha256'))[0:12] }} —
+          enough to correlate with the audit log, useless to an attacker
+
+    - name: Revoke the token
+      community.hashi_vault.vault_write:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ leaky_auth.login.auth.client_token }}"
+        path: auth/token/revoke-self
+        data: {}
+      no_log: true
+
+    - name: What just happened
+      ansible.builtin.debug:
+        msg:
+          - "Three tasks above printed a live Vault token and a live sudo password."
+          - "If ANSIBLE_LOG_PATH was set, they are now in that file, in cleartext."
+          - "Clean up:  make ansible-leak-clean"
+          - "Then rotate:  ./scripts/configure-phase3.sh --rotate && make ansible-run"

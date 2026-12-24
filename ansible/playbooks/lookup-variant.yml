@@ -1,0 +1,117 @@
+---
+# ══════════════════════════════════════════════════════════════════
+# ansible/playbooks/lookup-variant.yml — Phase 3, the OTHER way
+#
+#   make ansible-lookup
+#
+# Same result as playbook.yml PLAY 1, written with the LOOKUP PLUGIN
+# instead of the module. Read both, then read §6 of
+# docs/phase3-ansible-vault.md for which one this lab uses and why.
+#
+# THE TRAP THIS FILE EXISTS TO SHOW
+#   A lookup is a Jinja expression. Jinja re-evaluates it EVERY TIME the
+#   variable is dereferenced, and each evaluation builds a fresh Vault
+#   client and performs a fresh auth/approle/login.
+#
+#   Measured, ansible-core 2.19.12, with a counting lookup plugin:
+#     lookup in a play-level `vars:` entry, used by 3 tasks -> 3 calls
+#     same lookup materialised once with set_fact              -> 1 call
+#     lookup in play `vars:`, 2 hosts in the play              -> 2 calls
+#
+#   With secret_id_num_uses=1 the SECOND call fails:
+#     Code: 400. * invalid role or secret ID
+#
+#   So the DANGEROUS_do_not_do block below is commented out. Uncomment it
+#   if you want to watch the failure — it is worth seeing once.
+# ══════════════════════════════════════════════════════════════════
+
+- name: "Phase 3 · lookup-plugin variant"
+  hosts: controller
+  gather_facts: false
+
+  vars:
+    vault_addr: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ADDR') | default('http://127.0.0.1:8200', true) }}"
+    vault_role_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ROLE_ID') }}"
+    vault_secret_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_SECRET_ID') }}"
+
+    # ── DO NOT DO THIS ────────────────────────────────────────────
+    # Every task that touches become_pw logs in again. Three tasks, three
+    # logins, and the run dies on the second one.
+    #
+    # become_pw: >-
+    #   {{ lookup('community.hashi_vault.vault_kv2_get',
+    #             'ansible/become',
+    #             url=vault_addr,
+    #             auth_method='approle',
+    #             role_id=vault_role_id,
+    #             secret_id=vault_secret_id).secret.password }}
+
+  tasks:
+    # ── the ONE login, as a lookup ────────────────────────────────
+    # vault_login has a lookup form as well as a module form. Both perform
+    # exactly one login per evaluation; set_fact is what guarantees "per
+    # evaluation" equals "once".
+    - name: Log in once and MATERIALISE the token with set_fact
+      ansible.builtin.set_fact:
+        vault_token: >-
+          {{ lookup('community.hashi_vault.vault_login',
+                    url=vault_addr,
+                    auth_method='approle',
+                    role_id=vault_role_id,
+                    secret_id=vault_secret_id).auth.client_token }}
+      no_log: true
+
+    # From here on auth_method='token'. No further logins, so the burned
+    # single-use SecretID no longer matters.
+    - name: Fetch the become password with the kv2 lookup
+      ansible.builtin.set_fact:
+        become_pw: >-
+          {{ lookup('community.hashi_vault.vault_kv2_get',
+                    'ansible/become',
+                    url=vault_addr,
+                    auth_method='token',
+                    token=vault_token,
+                    engine_mount_point='secret').secret.password }}
+      no_log: true
+
+    # The legacy generic lookup, for completeness. Note the differences:
+    #   - the KV v2 path must include /data/ by hand
+    #   - the field is selected with :field in the term string
+    #   - options are crammed into one space-separated string
+    # It still works and you will meet it in old playbooks. Prefer
+    # vault_kv2_get in anything you write.
+    - name: The same value through the legacy hashi_vault lookup
+      ansible.builtin.set_fact:
+        become_pw_legacy: >-
+          {{ lookup('community.hashi_vault.hashi_vault',
+                    'secret=secret/data/ansible/become:password',
+                    url=vault_addr,
+                    auth_method='token',
+                    token=vault_token) }}
+      no_log: true
+
+    - name: Both spellings must return the same value
+      ansible.builtin.assert:
+        that:
+          - become_pw == become_pw_legacy
+          - become_pw | length > 0
+        fail_msg: "vault_kv2_get and hashi_vault disagree — check the path and the :field selector"
+        success_msg: "vault_kv2_get and the legacy hashi_vault lookup agree"
+        quiet: true
+
+    - name: Hand the token back so nothing outlives this play
+      community.hashi_vault.vault_write:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ vault_token }}"
+        path: auth/token/revoke-self
+        data: {}
+      no_log: true
+
+    - name: Result
+      ansible.builtin.debug:
+        msg:
+          - "approle logins : 1  (vault_login lookup, materialised by set_fact)"
+          - "kv reads       : 2  (vault_kv2_get lookup + legacy hashi_vault lookup)"
+          - "both agree     : yes, {{ become_pw | length }} chars, never displayed"
+          - "token          : revoked"
