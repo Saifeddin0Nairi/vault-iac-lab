@@ -181,9 +181,13 @@ server_ok() {   # the server holds Vault's current password, and sudo asks for i
   [[ "$state" == *"INSIDE the window"* && "$state" =~ NOPASSWD\ rules\ for\ [a-z]+\ +0\  ]]
 }
 start() {
+  local try
   make resume || return 1
-  # shellcheck source=/dev/null
-  ( source ./scripts/operator-env.sh ) || return 1   # asks for the operator's password
+  for try in 1 2 3; do   # a mistyped password is no reason to start again
+    # shellcheck source=/dev/null
+    ( source ./scripts/operator-env.sh ) && break    # asks for the operator's password
+    (( try < 3 )) || return 1
+  done
   # shellcheck source=/dev/null
   source "$ENV_FILE"
   # A restart gives the server its factory sudo rule back. The normal run repairs it.

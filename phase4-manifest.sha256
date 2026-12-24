@@ -117,6 +117,8 @@
 #   the root recovery gained steps 0 and 5: Vault 2.0 refuses generate-root without a token.
 # Amended by hand on 2026-12-24, after the rebuild:
 #   four checklists say that they describe the first installation, in August.
+# Amended by hand on 2026-12-24, after the rebuild:
+#   scripts/operator-env.sh returns the real status: a failed login is no longer a success.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
 056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
@@ -167,5 +169,5 @@ d63be049ca0e561789f60f11fa398f84db8626c3f3068a727c7703e2f403b5da  vault/postgres
 1a4853b4902336c08d0fa2f3f6b6247345b0660654fbdf146fdd4fa967ef0197  scripts/strand-demo.sh
 f0f6cf555f7b6ab4668a749e1d192bd08c099e8cb5fc3d81e727aa1612532057  vault/operator-policy.hcl
 1d2a3b7a69ef6a9cf2392f5dfe19df81d147ac7f860f7556e28b532473610324  scripts/configure-operator.sh
-0323cc63114f8e6fad15873dfa6ebf7a51ae5bcc43754ffd55317359862d52ac  scripts/operator-env.sh
+3f38a2288cf84e7a31329c586c498a2620f0c06a70b38a66769efcd95c50edf9  scripts/operator-env.sh
 52233a39efb7270b65648d770b76fe943b621e0ff00393774567d60f1cca14e2  scripts/incident-response.sh

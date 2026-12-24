@@ -179,5 +179,13 @@ operator_env() {
   return 0
 }
 
-operator_env
-unset OPERATOR_ENV_SCRIPT_DIR
+# Propagate the real status. A sourced file returns the status of its LAST
+# command, so a bare `unset` on the final line made a failed login look like
+# success to whatever came next.
+if operator_env; then
+  unset OPERATOR_ENV_SCRIPT_DIR
+  true
+else
+  unset OPERATOR_ENV_SCRIPT_DIR
+  false
+fi
