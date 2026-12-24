@@ -11,6 +11,9 @@
 #   ./tools/lab.sh week4.3     named operator, root token revoked, final gate
 #   ./tools/lab.sh all         everything above
 #
+#   ./tools/lab.sh oidc        bonus, after week1: GitHub Actions logs in with
+#                              its own identity (only works in a GitHub job)
+#
 # GitHub Actions runs it after every push. Each step is a make target or a
 # script of this repository. This file adds three things only: the order,
 # a stop at the first failure, and a saved copy of every output.
@@ -244,6 +247,14 @@ week4.3() {
   no_leak
 }
 
+oidc() {
+  stage oidc "Bonus: GitHub Actions logs in to Vault, no secret stored"
+  load_env
+  step configure-github     ./scripts/configure-github-oidc.sh
+  says verify-github        "GITHUB LOGIN VERIFIED" ./scripts/verify-github-oidc.sh
+  no_leak
+}
+
 operator_login() {
   step operator-login bash -c 'source ./scripts/operator-env.sh'
   load_env
@@ -257,6 +268,7 @@ case "${1:-}" in
   week4.1) week4.1 ;;
   week4.2) week4.2 ;;
   week4.3) week4.3 ;;
+  oidc) oidc ;;
   all) checks; week1; week2; week3; week4.1; week4.2; week4.3 ;;
   *) sed -n '/^#   \.\/tools/s/^#   //p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

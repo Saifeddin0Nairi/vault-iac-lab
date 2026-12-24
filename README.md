@@ -188,6 +188,14 @@ The same script runs on a laptop:
 | `phase4.2-verified` | Week 4: a new SSH key, the window, a host left behind | 59 passed |
 | `phase4.3-verified` | Week 4: a named operator, the root token revoked | 60 passed |
 
+### Bonus: GitHub logs in to Vault, no stored secret
+
+A second job runs on `main` after the lab has passed. GitHub signs an identity
+token for that job, and Vault accepts it for one repository and one branch. The
+job gets Terraform's policy for ten minutes and no other right, and nothing has
+to be stored in the settings of the repository. Six checks prove it, and four of
+them must fail: [`docs/bonus-github-oidc.md`](docs/bonus-github-oidc.md).
+
 ## Evidence
 
 [`evidence/`](evidence/README.md) holds one picture for every command of the

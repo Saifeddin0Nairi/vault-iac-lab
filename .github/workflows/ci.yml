@@ -1,4 +1,5 @@
-# Trusted Secrets Pipeline: one job, like devSecOps-Vault.
+# Trusted Secrets Pipeline: one job for the lab, like devSecOps-Vault, and a
+# second one for the bonus.
 # Every action is pinned to a full commit SHA; the comment gives the version.
 name: CI
 
@@ -101,5 +102,52 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: evidence
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: ignore
+
+  # Bonus. The lab above gives Terraform an AppRole, whose SecretID someone has
+  # to hand over. Here GitHub signs an identity token for the job instead, and
+  # Vault checks who is asking: this repository, its main branch, nothing else.
+  oidc:
+    name: "Bonus: GitHub logs in to Vault, no stored secret"
+    needs: lab
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write   # only this job may ask GitHub for an identity token
+    env:
+      EVIDENCE_DIR: /tmp/evidence
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned tools
+        run: |
+          ./tools/install-tools.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: "Week 1: Vault, access policies and AppRole"
+        run: ./tools/lab.sh week1
+
+      - name: Log in with GitHub's identity token, then four refusals
+        run: ./tools/lab.sh oidc
+
+      - name: Scan the evidence for secrets
+        id: evidence
+        if: always()
+        run: |
+          if [ ! -d "$EVIDENCE_DIR" ]; then echo "no evidence was produced"; exit 0; fi
+          gitleaks dir "$EVIDENCE_DIR" --config .gitleaks.toml --redact --no-banner --verbose
+
+      - name: Upload the evidence
+        if: always() && steps.evidence.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-oidc
           path: ${{ env.EVIDENCE_DIR }}
           if-no-files-found: ignore

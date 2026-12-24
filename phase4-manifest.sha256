@@ -124,6 +124,8 @@
 #   scripts/operator-env.sh says so when a login is refused.
 # Amended by hand on 2026-12-25, after the rebuild:
 #   README.md points to evidence/, the pictures of every command.
+# Amended by hand on 2026-12-25, after the rebuild:
+#   README.md gained the bonus: GitHub Actions logs in to Vault.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
 056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
@@ -131,7 +133,7 @@
 87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
 e6eb8c7a5fca13240b9ede69244e830390ecbc0f46c0a3803fde24c18469586c  .pre-commit-config.yaml
 e878bb946fb4f4e604ff472545b1b29edcff3c5ec538e859ee560620543063de  Makefile
-43111d56c54699cf03b4cfe76c56f08c8de6ce4192679157b5761bc93f9cee66  README.md
+92a47cf276256008de332813ba15d9267173f5ae31cf53fd938c922a3c2d8d8b  README.md
 f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
 433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
 6f0b6581952990d6a786529d81beb809580d570188769a1837960cd3fa3d33de  ansible/playbook.yml
