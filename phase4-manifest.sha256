@@ -1,0 +1,71 @@
+# phase4-manifest.sha256
+# sha256sum -c phase4-manifest.sha256   (run it from the repo root)
+# Created by install-phase4-files.sh on 2026-12-24T13:48:00+00:00
+#
+# Seeded from phase3-manifest.sha256 so it covers the WHOLE tree, then
+# extended with the 3 files Phase 4.1 ADDED. Each patch script amends
+# the one line for the file it CHANGED.
+# Amended locally by patch-phase4-common-lib.sh on 2026-12-24T13:48:05+00:00:
+#   scripts/lib/common.sh gained the PHASE 4.1 rotation helpers.
+# Amended locally by patch-phase4-makefile.sh on 2026-12-24T13:48:05+00:00:
+#   rotate now calls rotate-and-verify.sh; the old recipe survives as
+#   rotate-keys-vault-only. Added rotate-plan and verify4.
+# Amended locally by patch-phase4-verify-all.sh on 2026-12-24T13:48:06+00:00:
+#   section I plus three EXPECTED_FILES entries.
+# Amended locally by patch-phase4-threat-model.sh on 2026-12-24T13:48:06+00:00:
+#   become-rotation rows 31-35 and two accepted weaknesses.
+# Amended locally by fix-phase41-reva.sh on 2026-12-24T13:48:07+00:00:
+#   the rotation audit query no longer lists DENIED writes as rotations.
+# Amended locally by fix-phase41-revb.sh on 2026-12-24T13:48:07+00:00:
+#   the WSL checklist now commits BEFORE it rotates, as CHECK 0 requires.
+# Amended locally by fix-phase41-revc.sh on 2026-12-24T13:48:07+00:00:
+#   the verify-all help string now names four phases. Help text only.
+# Amended by hand on 2026-12-24, during the December 2026 rebuild:
+#   neutral wording in the write-ups; no fact, number or command changed.
+60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
+056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
+5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
+788634d61ad00b0bdc6605f03d8775246c4a8966e7e65994e7cd7ed7b9774e2d  .gitleaks.toml
+87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
+e4ee69369b8c6fec38c909d1576f9e914b73a863f4f1fa5dea45640b75990fb9  .pre-commit-config.yaml
+1b4f1b31676617cbaf39ff391dd562a855fbdd2c609bb32a10617d8b4edf5801  Makefile
+777fb262d3d6b568135b451472cc7b6e9fa3ea03201d836dc1e65fc7af76a877  README.md
+f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
+433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
+0912296b8315e164648878d3ca9b9d9b6cbefd47b9ed8f31d7328dec9b380f04  ansible/playbook.yml
+4d6cac0e5592bf5fa65e26bae699459b2f0b85fd98c7f056c246ac585e4533b2  ansible/playbooks/deny-demo.yml
+deaf14e0eb54d03884c54ddc649b34830d23c46fbfa3a7b8918cd0f449b622bd  ansible/playbooks/leak-demo.yml
+a89abb98cb86238f487a89e0f6a2c1d313d39725f212334da88cc0c570da3fb5  ansible/playbooks/lookup-variant.yml
+40614b40b6491f84cc8a2fd859583e38a70e19b2927fd988e6b30e6ce1f05d7e  ansible/requirements.yml
+1fd13bdbecde581f0636ccd2c9e93d9371382c07050718ae24bd75dd6222bf81  docs/phase1-vault-approle.md
+987ec529c5bffbd1baa149fcb1ce7347ba25406ba3f0541ef1347606de0b964b  docs/phase2-terraform-vault.md
+bb21393e1e4495e88ba399c986e60fd24d8c17b7c132429b5a4284b5e51387ad  docs/phase3-ansible-vault.md
+ab91c3a7c84795442a289d121edd10174165a7bd25f76338e0a11ccff655bafe  docs/threat-model.md
+089a4585e1e9a7e6d6812f35a57d83099d54784154577cc8ec0f555c255df9d0  scripts/00-install-prereqs.sh
+dd49b73b18705c8263dc710f2e33c8b2f67eb24e0ad2e38cd55c00ebbe5183a1  scripts/ansible-approle-env.sh
+cefe67dc07cc704c57d44db7a2b132a764799b19bfa6e8a3664dff3b352db74a  scripts/bootstrap.sh
+d0e8c0e5112b7a6497092b8fc18e3a2fe29b5c294f32ea4ef05ccefed6c56c19  scripts/configure-phase2.sh
+f5a645fd97c9124fe465e8eebc9fe6d342efcc0ff2edef46cb0d5362ab8bb2a6  scripts/configure-phase3.sh
+c229e868b80698325ee83f47c5a776d11e6def0c9f0fac12eb63d8b74dba0c45  scripts/configure.sh
+8978449947f0d3b2cb8428d9c460ebb0ef89ffbebc7f25140f677ab6aedac22b  scripts/lib/common.sh
+ec21a5a95cb1f2d2f140b6ea4edbbcb70f9a9fddf1d57cd02b3a896800051221  scripts/teardown.sh
+15ba3e443c32e427f8da8b3c57175d13826681d0ab414070b81a51ecceba79d0  scripts/tf-approle-env.sh
+eba9a18cdc54e6c3a11f48c2be38ff7c8c860750a7f47447fcd48f4e9c25a6fc  scripts/verify-all.sh
+23c538554f151025dedda87ba0945e3259bcb062a4f650a219ac647ae42d376d  scripts/verify-phase1.sh
+b1c214bc269741e4ab5303d9bffd0036569987790191952c865473590be623ca  scripts/verify-phase2.sh
+4bedadd1fa060c38ce3b617ed7673ee535ce3c90e5eea2d5b9d3343ff101d37b  scripts/verify-phase3.sh
+458e1bcb12800557c44db429e2835108d0d522c0a7c8d4873cd8d31ac7ca2cc3  terraform/deny-demo/main.tf
+3e4a2c8e8ccc585927bf13376e563a2a279422f05fb837a67407ef00ec312c1f  terraform/insecure-demo/main.tf
+2cec3d95327c07e1e202d884a114e4b93c2403c654da46cf13f24b10bf9af699  terraform/main.tf
+b93bffc2ef6b35ed1dfd4ccde6dc59105214154a507627f8044e0ccb057644c0  terraform/outputs.tf
+b5759599522d11b6af48c0dd36b82bfdf82074391f48493a5917282d1c2946b1  terraform/terraform.tfvars.example
+775b7a0b9cfcb650655e532e34853d6ce208bf9a7b2f878ae7b0e08e36e2daa4  terraform/variables.tf
+3de1099418846aa161b0a825c7d3493069dd448359b5a86974796dba6383a9aa  terraform/versions.tf
+a27444f9cd8a00290293b1ee5c42e6b98b708cc4c5dc7d3b45d9a421db3d12cb  vault/ansible-policy.hcl
+4f130ecdcd0fa544784db2c65895dc4e8bb653df62e0df9875d074df02075120  vault/config.hcl
+5c37e7ed668c2669f3c7cd232a3a071980a7a3ce81d162a169ee999ecceb6130  vault/docker-compose.yml
+d63be049ca0e561789f60f11fa398f84db8626c3f3068a727c7703e2f403b5da  vault/postgres-init.sql
+77ff53b711072351854e3030ffaebb8658451570cbe842588e3e6f55c490e613  vault/tf-policy.hcl
+c7634d464b7302e457c334fdfbb650f7e8b4f0dd30b9209f9a95e876a81480fb  scripts/rotate-and-verify.sh
+13ea6c9baa489e5e911612d2c1669a77050021a2c2ddb3f4fc1c0032c0d48cfd  scripts/verify-phase4.sh
+b2fcde5ceb0d2fde4353d45b6729bb567dcd27ec0b873ab60b4a1f951aef6ca6  docs/phase4-rotation.md

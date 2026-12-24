@@ -40,6 +40,12 @@ ansible-core 2.19.12, not assumed.
 
 | 30 | **A module's own working file** | `remote_tmp` on the target (`/root/.ansible/tmp` when `become: true`) | Row 21's `pipelining = true` removes the module PAYLOAD, not every file a module creates. `ansible.builtin.replace` with `validate` must write a candidate file before `visudo` can check it; `ansible.builtin.copy` stages through `atomic_move`. Observed on the first real run: *Module remote_tmp /root/.ansible/tmp did not exist and was created with a mode of 0700* | **Arranged away, not prevented.** The only two tasks that stage a file carry non-confidential content — a copy of `/etc/sudoers` and the deliberately non-secret `/etc/vault-lab-phase3.stamp`. Everything confidential travels on **stdin**: the become password to `sudo -S`, the hash to `chpasswd --encrypted`, the private key to `ssh-add`. **Prod:** `remote_tmp` on a tmpfs, and treat any module that needs a temp file for a secret value as a design error |
 
+| 31 | **KV v2 version history** — Phase 4 | `secret/metadata/ansible/become`, then `vault kv get -version=N secret/ansible/become` | Rotation without a bound is **accumulation, not replacement**. Every become password this lab has ever set stays readable at its own version number by anyone holding `read` on the data path — which is the consumer. On a host that never caught up, an old version is as good as the current one, and `ansible-policy` can read all of them | The previous version is kept **on purpose**: it is the rotation window `ansible/playbook.yml` PLAY 1 fetches and PLAY 2 falls back to. The control is that the window is **closed** afterwards with `vault kv destroy -versions=N-1`, which is irreversible, and only once every consumer is *proven* to be on N. `verify-phase4.sh` CHECK 1 reports the previous version's state as one of three — readable, destroyed, absent — instead of assuming two. **Closing the window is Phase 4.2**; until it ships, v1..v(N-1) live until you destroy them by hand |
+| 32 | **Vault's own storage volume** | the `vault-data` named volume, `/vault/file` inside the container | Every KV version from row 31 is on a disk. It is encrypted by Vault's barrier, so a copy of the volume alone is not a compromise — but the barrier key is reconstructed from 3 of the 5 shares in `~/.vault-lab/init.json` (row 1), and a laptop that holds both holds every credential the lab has ever had, current and rotated-out | The volume is a **named volume**, never a bind mount into the git tree, so no `git add -A` can ever reach it. Rotation does not change this row's exposure and it is not meant to: rotation shortens how long a *live* credential is useful, it does not remove the *history*. That is row 31's job. **Prod:** auto-unseal against a KMS so no file on an operator's laptop reconstructs the barrier |
+| 33 | **The target's `/etc/shadow`, and `/etc/shadow-`** | inside `vault-lab-ssh-target`, container layer | The sha512-crypt hash of the become password necessarily lands on the target — that is what a password *is*. A rotation writes the new hash there. If this image's `chpasswd` also writes the conventional `/etc/shadow-` backup, that file holds the **previous** hash, it survives every container start, and nothing in this lab shreds it: "we rotated the sudo password" would then be true in `/etc/shadow` and false one filename away | 32 random alphanumeric characters, so offline cracking is arithmetic rather than a threat model, and the hash is **not** in `docker inspect` — which is the whole reason `USER_PASSWORD` was kept out of `docker_container.env` in Phase 2. Whether `/etc/shadow-` exists here is a property of the image, not of this design, so it is **checked, never assumed**: `docker exec vault-lab-ssh-target sh -c 'ls -l /etc/shadow*'`. `verify-phase4.sh` CHECK 1 compares the live field to Vault's byte for byte, using sha256 digests so neither value is printed |
+| 34 | **The audit log as a rotation oracle** | `/vault/logs/audit.log`, `vault-logs` named volume | Values are HMAC-SHA256 with a per-cluster salt, so the log never holds a password. But the HMAC is **deterministic** under that salt: anyone who can read the log *and* hash a candidate can answer "was it this one?". Rotation writes one entry per new value, so over time the log becomes a permanent, searchable index of every credential this Vault has held, keyed by a digest an attacker can compute | Named volume, never bind-mounted into the repo; `audit.log` gitignored and hook-blocked. The candidate test is a real API — `sys/audit-hash/<device>` — which is root-protected. Confirm its exact form on your build before relying on it: `vault path-help sys/audit-hash/file`. **This log proves ACCESS and never CONTENT**, in both directions: it is why a denial is a usable SIEM rule, and why it cannot tell you what leaked. **Prod:** forward it to somewhere the audited party cannot write, and classify the stream like the secret store — because under this property it partly is one |
+| 35 | **The two shells that do hold the cleartext** | `scripts/configure-phase3.sh` at write time; `ansible-playbook` at consume time | A rotation has to generate a password and a host has to receive one, so *something* holds the value in memory. The risk is a third process quietly joining that list — most obviously a "verify the rotation worked" script that reads the new password so it can compare it | `scripts/rotate-and-verify.sh` **never reads a cleartext credential.** It compares `sha256(password_hash)[0:16]` against `sha256(/etc/shadow field)[0:16]` and takes version numbers from KV **metadata**, which returns no value at all. `configure-phase3.sh` builds its JSON with the `printf` builtin and pipes it to `vault write <path> -`, so the payload never becomes a process argument (row 4) and never a history line (row 3); it verifies the round trip and then clears the variable. What is left is process memory, which is row 27 and row 6 |
+
 ## Accepted weaknesses
 
 **Static KV credentials for `db/creds`** — *resolved in Phase 2, partially.*
@@ -94,3 +100,29 @@ custody; a lab on one laptop cannot deliver it.
 **No TLS.** Tokens cross loopback in cleartext. Acceptable only because nothing
 but this host can reach port 8200 — which is why the compose port binding is
 `127.0.0.1:8200:8200` and not `8200:8200`.
+**`make rotate` used to strand Ansible completely, and that is why Phase 4.1
+replaced it.** It ran `configure.sh --rotate` followed by
+`configure-phase2.sh`: a new `secret/db/creds`, a new `secret/ssh/deploy`, and
+`secret/ssh/deploy-pub` repaired to match. All of that is correct and all of it
+happens **inside Vault**. Nothing delivered the new *public* half to
+`vault-lab-ssh-target`, whose `authorized_keys` was written once, at container
+init, from `docker_container.env`. So the next `make ansible-run` fetched a
+private key the host had never seen and failed at **SSH authentication** —
+earlier than the Phase 3 lockout, which at least got as far as sudo. The
+rotation window in `ansible/playbook.yml` covers the become **password**;
+nothing covers the **key**. `make rotate` now runs
+`scripts/rotate-and-verify.sh`, which rotates only what it can also deliver,
+and the old recipe survives verbatim as `make rotate-keys-vault-only`, which
+prints what it leaves behind before and after it runs.
+
+**The rotation window is proven against one host, and that is the part that
+does not scale.** "Have all consumers caught up?" is answerable here by
+inspecting one container. Across a fleet the same question needs an inventory
+that is authoritative, a per-host record of which version each machine is on,
+and a decision about the ones that are offline — and the honest answer for
+those is that they will be outside the window when it closes and will need the
+out-of-band path, which in this lab is `docker restart` and in production is
+the console, the hypervisor, or hands. Everything above that assumption —
+fetching N-1, probing before acting, switching back and dropping sudo's
+timestamp cache, bounding the freshness of the artefact that claims success —
+is the same at any size. Enumerating consumers with `docker inspect` is not.

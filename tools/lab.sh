@@ -6,6 +6,7 @@
 #   ./tools/lab.sh week1       Vault: deploy, configure, three checks
 #   ./tools/lab.sh week2       Terraform: AppRole login, one-hour database login
 #   ./tools/lab.sh week3       Ansible: SSH key and sudo password at run time
+#   ./tools/lab.sh week4.1     rotate the sudo password
 #   ./tools/lab.sh all         everything above
 #
 # GitHub Actions runs it after every push. Each step is a make target or a
@@ -160,7 +161,21 @@ week3() {
   step new-password     ./scripts/configure-phase3.sh --rotate
   step ansible-again    make ansible-run        # same playbook, new password
   says verify-phase3    "PHASE 3 VERIFIED" make verify3
-  gate 58 0
+  no_leak
+}
+
+unchanged() {   # a rotation may not change one tracked file
+  step code-unchanged git diff --exit-code --stat HEAD
+}
+
+week4.1() {
+  stage week4.1 "Week 4.1: a new sudo password, the same code"
+  load_env
+  step rotate-plan   make rotate-plan
+  step rotate        make rotate
+  unchanged
+  step verify-phase4 make verify4
+  gate 59 0
   no_leak
 }
 
@@ -169,6 +184,7 @@ case "${1:-}" in
   week1) week1 ;;
   week2) week2 ;;
   week3) week3 ;;
-  all) checks; week1; week2; week3 ;;
+  week4.1) week4.1 ;;
+  all) checks; week1; week2; week3; week4.1 ;;
   *) sed -n '/^#   \.\/tools/s/^#   //p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

@@ -315,3 +315,76 @@ target_exec() { docker exec -i "$SSH_TARGET_CONTAINER" "$@"; }
 target_exec_user() { docker exec -i -u "$SSH_TARGET_USER" "$SSH_TARGET_CONTAINER" "$@"; }
 
 become_secret_exists() { vault kv get -format=json "$VAULT_BECOME_PATH" >/dev/null 2>&1; }
+
+# ══════════════════════════════════════════════════════════════════
+# PHASE 4.1 - rotating the become password
+# ══════════════════════════════════════════════════════════════════
+
+# ── reading version state WITHOUT reading the value ───────────────
+# secret/metadata/<p> returns created_time, current_version and the
+# deletion state, and no secret value at all. Both tf-policy and
+# ansible-policy already carry read on their metadata paths for exactly
+# this reason: a consumer can detect that a rotation happened without
+# being granted the credential itself.
+kv_version() {
+  vault kv metadata get -format=json "$1" 2>/dev/null | jq -r '.data.current_version // empty'
+}
+
+# "true", "false", or "absent" - three states, not two. "absent" means
+# the version is not in the history at all. A rotation script that reads
+# "absent" as "destroyed" will report a window it never closed, and one
+# that reads it as "false" will promise a fallback that is not there.
+#
+# `has` rather than jq's `//`: the alternative operator treats false the
+# same as null, so `.destroyed // "absent"` reports a LIVE version as
+# absent. That is the kind of bug that only shows up during an incident.
+kv_version_destroyed() {
+  vault kv metadata get -format=json "$1" 2>/dev/null \
+    | jq -r --arg v "$2" '.data.versions | if has($v) then (.[$v].destroyed | tostring) else "absent" end'
+}
+
+# ── a label for values that must never be printed ─────────────────
+# 16 hex characters of sha256, read from STDIN. Enough to tell two
+# values apart in a before/after table, useless for recovering either.
+# The become password's hash and the target's /etc/shadow field both go
+# through this, so the two can be COMPARED without either appearing on
+# screen or in a screenshot.
+digest16() { sha256sum | cut -c1-16; }
+
+# ── has the target been reset underneath the measurement? ─────────
+# The image's init script runs on EVERY container start: it re-appends
+# the NOPASSWD sudoers line AND overwrites the deploy password with a
+# random 8-character value nobody holds. A before/after comparison that
+# straddles an unnoticed start is measuring the start, not the rotation.
+#
+# StartedAt, NOT RestartCount. Observed on this lab: a daemon-level
+# restart - Docker Desktop or WSL coming back, with the container's
+# `restart: unless-stopped` policy bringing it up - leaves RestartCount
+# at 0 while StartedAt moves. RestartCount only counts restarts the
+# daemon itself performed on a running container. Checking it would have
+# reported "no drift" through the exact event that caused the drift.
+target_started_at() { docker inspect -f '{{.State.StartedAt}}' "$SSH_TARGET_CONTAINER" 2>/dev/null; }
+
+# The crypt field for the deploy account. No caller prints it; it goes
+# straight into digest16.
+target_shadow_field() {
+  target_exec sh -c "grep '^${SSH_TARGET_USER}:' /etc/shadow 2>/dev/null | cut -d: -f2" 2>/dev/null \
+    | tr -d '\r\n'
+}
+
+# When PLAY 2 last completed on the container running NOW. /etc lives in
+# the container layer and survives a start, so the stamp outlives the
+# state it describes. Comparing it against target_started_at is what
+# turns an artefact into evidence: an artefact proving something happened
+# once is not proof that it is still true.
+target_stamp_configured_at() {
+  target_exec sh -c "sed -n 's/^configured_at *= *//p' $PHASE3_STAMP" 2>/dev/null | tr -d '\r\n'
+}
+
+# ── the audit log ─────────────────────────────────────────────────
+# vault-logs is a named volume, never bind-mounted into the repo, so
+# reading it means going through the container. Enabled by configure.sh
+# step 1, before the first secret was ever written.
+audit_tail() {
+  compose exec -T vault sh -c "tail -n ${1:-2000} /vault/logs/audit.log" 2>/dev/null
+}

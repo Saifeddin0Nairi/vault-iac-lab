@@ -5,7 +5,8 @@ SHELL := /usr/bin/env bash
 .DEFAULT_GOAL := help
 .PHONY: help prereqs up dev bootstrap resume configure verify rotate status logs seal down clean-hooks hooks scan \
         configure2 verify2 verify-all verify-static psql tf-init tf-plan tf-apply tf-destroy tf-deny tf-insecure tf-insecure-clean tf-state tf-leases tf-clean-leases \
-        configure3 verify3 ansible-deps ansible-run ansible-check ansible-lookup ansible-deny ansible-leak ansible-leak-clean ansible-agent-stop ansible-facts
+        configure3 verify3 ansible-deps ansible-run ansible-check ansible-lookup ansible-deny ansible-leak ansible-leak-clean ansible-agent-stop ansible-facts \
+        rotate-plan rotate-keys-vault-only verify4
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z0-9_/.-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -37,9 +38,36 @@ configure:  ## KV v2 + secrets + policies + AppRole
 verify:  ## Phase 1 checks — the third MUST fail
 	./scripts/verify-phase1.sh
 
-rotate:  ## Write a new version of both secrets, then repair ssh/deploy-pub
+# THE ROTATION. Ordered, and it drives the consumer.
+#
+# What this used to be, and why it changed:
+#   ./scripts/configure.sh --rotate      writes NEW secret/db/creds AND
+#   ./scripts/configure-phase2.sh        NEW secret/ssh/deploy, repairs deploy-pub
+#
+# Those two are steps 1 and 2 of a KEY rotation and nothing else. They put a
+# new keypair in Vault and never deliver the new PUBLIC half to the host, so
+# the next `make ansible-run` fetches a private key the target has never seen
+# and fails at SSH AUTH, before sudo is reached. The window in playbook.yml
+# covers the become PASSWORD; nothing covers the KEY.
+#
+# The old recipe is preserved exactly, under rotate-keys-vault-only below.
+rotate:  ## THE ROTATION: rotate the become password and drive Ansible through the window
+	./scripts/rotate-and-verify.sh
+
+rotate-keys-vault-only:  ## STEPS 1+2 OF A KEY ROTATION ONLY. No host is touched. See docs section 2.
+	@echo "This writes a NEW secret/db/creds and a NEW secret/ssh/deploy into Vault."
+	@echo "It does NOT install the new public key on vault-lab-ssh-target, so from"
+	@echo "the moment it finishes, Ansible cannot log in to that host at all."
+	@echo "Delivering the key is Phase 4.2. Read docs/phase4-rotation.md section 2 first."
+	@echo
 	./scripts/configure.sh --rotate
 	./scripts/configure-phase2.sh
+	@echo
+	@echo "Vault now holds a keypair no host accepts. Until 4.2 ships the push, the"
+	@echo "recovery is to rebuild the target so it takes the new key:"
+	@echo "    make tf-plan  then  make tf-apply       (this REPLACES the container)"
+	@echo "    ssh-keygen -R '[127.0.0.1]:2222' -f ~/.vault-lab/known_hosts"
+	@echo "    source ./scripts/ansible-approle-env.sh  then  make ansible-run"
 
 status:  ## Vault seal status
 	vault status || true
@@ -149,9 +177,21 @@ ansible-facts:  ## Show every place an Ansible run can leave a secret on THIS ma
 verify3:  ## Phase 3 checks — CHECK 2 MUST fail
 	./scripts/verify-phase3.sh
 
+# == Phase 4 =======================================================
+#
+# 4.1 rotates secret/ansible/become. The SSH keypair and secret/db/creds
+# are 4.2 - see rotate-keys-vault-only above and the EXTENSION POINT block
+# in scripts/rotate-and-verify.sh.
+
+rotate-plan:  ## Print the rotation plan and the BEFORE table. Changes nothing.
+	./scripts/rotate-and-verify.sh --dry-run
+
+verify4:  ## Phase 4 checks - CHECK 3 MUST fail
+	./scripts/verify-phase4.sh
+
 # ══ The gate ══════════════════════════════════════════════════════
 
-verify-all:  ## THE ONE COMMAND: toolchain, repo, runtime, Phase 1, Phase 2, Phase 3, git
+verify-all:  ## THE ONE COMMAND: toolchain, repo, runtime, Phases 1-4, git
 	./scripts/verify-all.sh
 
 verify-static:  ## Repo checks only — no Docker, no Vault. Run right after merging.

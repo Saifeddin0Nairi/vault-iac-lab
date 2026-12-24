@@ -14,6 +14,7 @@
 #   F  PHASE 2            delegates to verify-phase2.sh   (CHECK 4 must fail)
 #   G  git hygiene        no secret ever entered the index
 #   H  PHASE 3            delegates to verify-phase3.sh   (CHECK 2 must fail)
+#   I  PHASE 4            delegates to verify-phase4.sh   (CHECK 3 must fail)
 #
 # Usage:
 #   ./scripts/verify-all.sh            everything (needs Docker + a Vault token)
@@ -39,12 +40,12 @@ usage() {
   cat <<'USAGE'
 verify-all.sh — one command, whole-lab verification.
 
-  ./scripts/verify-all.sh            all eight sections
+  ./scripts/verify-all.sh            all nine sections
   ./scripts/verify-all.sh --static   sections A, B, G only (no Docker or Vault needed)
   ./scripts/verify-all.sh --help
 
-Exit 0 means: files intact, Vault and Postgres healthy, Phases 1, 2 and 3
-green, all three must-fail denials still denied, nothing secret in git.
+Exit 0 means: files intact, Vault and Postgres healthy, Phases 1, 2, 3 and 4
+green, all four must-fail denials still denied, nothing secret in git.
 USAGE
 }
 
@@ -181,6 +182,8 @@ EXPECTED_FILES=(
   "terraform/deny-demo/main.tf" "terraform/insecure-demo/main.tf"
   "vault/ansible-policy.hcl" "vault/config.hcl" "vault/docker-compose.yml"
   "vault/postgres-init.sql" "vault/tf-policy.hcl"
+  "scripts/rotate-and-verify.sh" "scripts/verify-phase4.sh"
+  "docs/phase4-rotation.md"
 )
 
 section_repo() {
@@ -365,6 +368,7 @@ section_repo() {
   local manifest=""
   [[ -f "$REPO_ROOT/phase2-manifest.sha256" ]] && manifest="phase2-manifest.sha256"
   [[ -f "$REPO_ROOT/phase3-manifest.sha256" ]] && manifest="phase3-manifest.sha256"
+  [[ -f "$REPO_ROOT/phase4-manifest.sha256" ]] && manifest="phase4-manifest.sha256"
   if [[ -n "$manifest" ]]; then
     local bad_count
     bad_count="$( (cd "$REPO_ROOT" && sha256sum -c "$manifest" 2>/dev/null | grep -c ': FAILED' ) || true )"
@@ -554,7 +558,7 @@ main() {
   banner "vault-iac-lab — full verification"
   printf '  repo : %s\n' "$REPO_ROOT"
   printf '  vault: %s\n' "$VAULT_ADDR"
-  printf '  mode : %s\n' "$( (( STATIC_ONLY )) && echo 'static only (A, B, G)' || echo 'full (A-H)' )"
+  printf '  mode : %s\n' "$( (( STATIC_ONLY )) && echo 'static only (A, B, G)' || echo 'full (A-I)' )"
 
   section_toolchain
   section_repo
@@ -596,6 +600,19 @@ main() {
     bad "not run: section C could not establish a working Vault. Fix that first."
   fi
 
+  # I is gated on the same runtime flag as E, F and H. Phase 4's checks read
+  # Vault version metadata, the target container and the audit log; with no
+  # Vault they prove nothing, and a skipped proof must not read as a pass.
+  sec "I — PHASE 4"
+  if (( STATIC_ONLY )); then
+    soft "skipped (--static)"
+  elif (( runtime_ok )); then
+    if "$SCRIPT_DIR/verify-phase4.sh"; then good "verify-phase4.sh exited 0"
+    else bad "verify-phase4.sh FAILED — read its FAIL lines above"; fi
+  else
+    bad "not run: section C could not establish a working Vault. Fix that first."
+  fi
+
   printf '\n'
   hr
   printf '  %d passed   %d failed   %d skipped\n' "$PASSED" "$FAILED" "$SKIPPED"
@@ -604,7 +621,7 @@ main() {
     if (( STATIC_ONLY )); then
       banner "STATIC CHECKS PASSED — now run without --static"
     else
-      banner "EVERYTHING VERIFIED — Phases 1, 2 and 3 are complete"
+      banner "EVERYTHING VERIFIED — Phases 1, 2, 3 and 4 are complete"
     fi
   else
     printf '\n  Failures, in the order to fix them:\n'
