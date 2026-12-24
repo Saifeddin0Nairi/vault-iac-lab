@@ -176,11 +176,40 @@
         quiet: true
 
     # ── 7. hand off the minimum ───────────────────────────────────
+    # ── THE ROTATION WINDOW ───────────────────────────────────────
+    # After `configure-phase3.sh --rotate`, Vault holds the NEW password
+    # but the target still holds the OLD hash in /etc/shadow - and Phase 3
+    # has already made sudo demand a password. The credential needed to
+    # deliver the new credential is the old credential, and rotating is
+    # what took it away.
+    #
+    # KV v2 is what rescues this: the previous version is still there.
+    # Fetch it so PLAY 2 can fall back to it for exactly one run. This is
+    # the same thing every real rollover does - accept old AND new until
+    # every consumer has caught up, then stop accepting old.
+    - name: Fetch the PREVIOUS version of the become password
+      community.hashi_vault.vault_kv2_get:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ vault_token }}"
+        engine_mount_point: secret
+        path: ansible/become
+        version: "{{ become_secret.metadata.version | int - 1 }}"
+      register: become_prev
+      no_log: true
+      when: become_secret.metadata.version | int > 1
+      # A deleted or destroyed v-1 is not an error. It only means there is
+      # no fallback, and PLAY 2 will say so plainly instead of dying with
+      # a bare "Incorrect sudo password".
+      failed_when: false
+
     - name: Publish to PLAY 2 only what PLAY 2 needs
       ansible.builtin.set_fact:
         phase3_become_password: "{{ become_secret.secret.password }}"
         phase3_password_hash: "{{ become_secret.secret.password_hash }}"
         phase3_target_user: "{{ become_secret.secret.username }}"
+        # Empty string when there is no readable previous version.
+        phase3_prev_password: "{{ become_prev.secret.password | default('') }}"
       no_log: true
 
     - name: What PLAY 1 did, without saying what it fetched
@@ -210,10 +239,54 @@
   become: false
 
   tasks:
-    - name: Adopt the Vault-fetched become password for this play
+    - name: Adopt the CURRENT become password from Vault
       ansible.builtin.set_fact:
         ansible_become_password: "{{ hostvars['localhost'].phase3_become_password }}"
       no_log: true
+
+    # Probe BEFORE doing any work. `raw` needs no interpreter, so this runs
+    # on a bare container. ignore_errors is deliberate and load-bearing: a
+    # wrong sudo password is a TASK failure, not an unreachable host, so it
+    # can be caught and recovered from.
+    - name: Does the CURRENT password open sudo on this host
+      ansible.builtin.raw: /bin/true
+      become: true
+      register: sudo_probe
+      ignore_errors: true
+      changed_when: false
+
+    - name: Fall back to the PREVIOUS password - this host has not caught up
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ hostvars['localhost'].phase3_prev_password }}"
+      no_log: true
+      when:
+        - sudo_probe is failed
+        - hostvars['localhost'].phase3_prev_password | length > 0
+
+    - name: Does the PREVIOUS password open sudo
+      ansible.builtin.raw: /bin/true
+      become: true
+      register: sudo_probe_prev
+      ignore_errors: true
+      changed_when: false
+      when: sudo_probe is failed
+
+    # A lockout is an operational event, not a stack trace. Say what to run.
+    - name: Neither password opens sudo - say exactly how to recover
+      ansible.builtin.fail:
+        msg: >-
+          sudo on {{ inventory_hostname }} accepts neither the current nor the
+          previous version of secret/ansible/become. This host is outside the
+          rotation window: it holds a password Vault no longer remembers.
+          Recover out of band, which is what console access exists for -
+          "docker restart {{ inventory_hostname }}" re-opens passwordless sudo
+          because the image re-appends NOPASSWD on every start. Then re-run
+          "source ./scripts/ansible-approle-env.sh && make ansible-run" and
+          this play will install the current password and re-harden sudoers.
+      when:
+        - sudo_probe is failed
+        - sudo_probe_prev is defined
+        - sudo_probe_prev is failed
 
     # ── 2. Alpine ships no python3 ────────────────────────────────
     # raw is the only module that does not need an interpreter. On the FIRST
@@ -245,6 +318,22 @@
         update_password: always
       become: true
       no_log: true
+
+    # ── 4b. CLOSE the rotation window ─────────────────────────────
+    # The host now holds the CURRENT hash. If we got in with the previous
+    # password, every later become task would still be sending the old one.
+    # Switch, then drop sudo's timestamp cache so the switch is genuinely
+    # exercised instead of being hidden by the 15-minute grace period - the
+    # difference between "the new password works" and "sudo did not ask".
+    - name: The host now holds the CURRENT password - switch to it
+      ansible.builtin.set_fact:
+        ansible_become_password: "{{ hostvars['localhost'].phase3_become_password }}"
+      no_log: true
+
+    - name: Drop sudo's cached timestamp so the new password is really used
+      ansible.builtin.raw: sudo -k
+      become: false
+      changed_when: false
 
     # ── 5. make sudo ASK ──────────────────────────────────────────
     # `replace`, not `lineinfile`: the container's init APPENDS the NOPASSWD
@@ -289,7 +378,7 @@
           vault_policy           = ansible-policy
           approle                = ansible
           deploy_public_key      = {{ hostvars['localhost'].deploy_pub.secret.public_key | trim }}
-          configured_at          = {{ ansible_date_time.iso8601 }}
+          configured_at          = {{ ansible_facts['date_time']['iso8601'] }}
       become: true
 
     - name: What PLAY 2 changed

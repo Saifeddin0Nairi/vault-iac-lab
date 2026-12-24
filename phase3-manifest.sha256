@@ -6,26 +6,49 @@
 # Amended by hand on 2026-12-24, during the December 2026 rebuild:
 #   exact versions for the three providers and the SSH host image;
 #   the Phase 1 write-up lost two made-up credentials and trailing spaces.
+# Amended locally by fix-phase3-rev2a.sh on 2026-12-24T13:47:51+00:00:
+#   docs/phase1-vault-approle.md restored from git (it was never a
+#   Phase 3 file), and the Makefile ansible-deps advice corrected.
+# Amended locally by fix-phase3-rev2b.sh on 2026-12-24T13:47:52+00:00:
+#   playbook.yml uses ansible_facts[] instead of the deprecated
+#   injected fact; docs gained 7.3 and threat-model row 30.
+# Amended locally by fix-phase3-rev2c.sh on 2026-12-24T13:47:52+00:00:
+#   CHECK 5 now assembles its signature at run time, so it cannot
+#   match the scripts and documents that describe it.
+# Amended locally by fix-phase3-rev2d.sh on 2026-12-24T13:47:54+00:00:
+#   the private-key marker rewritten in prose so pre-commit's
+#   detect-private-key hook no longer blocks the commit, plus a
+#   verify-all check so it is caught before commit time.
+# Amended locally by fix-phase3-rev2e.sh on 2026-12-24T13:47:54+00:00:
+#   rotation window - PLAY 1 fetches version N-1, PLAY 2 probes and
+#   falls back to it, then switches back and clears sudo's cache.
+# Amended locally by fix-phase3-rev2f.sh on 2026-12-24T13:47:55+00:00:
+#   .gitleaksignore added (two reviewed, fabricated findings in
+#   history), verify-all section G now passes -i explicitly.
+# Amended by hand on 2026-12-24, during the December 2026 rebuild:
+#   no accepted findings are left: both values were redacted before the
+#   first commit of this repository, so .gitleaksignore is empty.
 # Amended by hand on 2026-12-24, during the December 2026 rebuild:
 #   neutral wording in the write-ups; no fact, number or command changed.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
 056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
 788634d61ad00b0bdc6605f03d8775246c4a8966e7e65994e7cd7ed7b9774e2d  .gitleaks.toml
+87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
 e4ee69369b8c6fec38c909d1576f9e914b73a863f4f1fa5dea45640b75990fb9  .pre-commit-config.yaml
-87fe140fec8f6b6b7dda49213ecd9009470c84e034cdc8ea28d9cdd94952f41d  Makefile
+1019eea5aa502114e7fc456aef2c4f0ad972a04a9b125f9dd6b6ae8a153fead8  Makefile
 777fb262d3d6b568135b451472cc7b6e9fa3ea03201d836dc1e65fc7af76a877  README.md
 f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
 433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
-971f88f430a12b7b074adacff1c92176b32856d959162606fc90e0e0a01b554b  ansible/playbook.yml
+0912296b8315e164648878d3ca9b9d9b6cbefd47b9ed8f31d7328dec9b380f04  ansible/playbook.yml
 4d6cac0e5592bf5fa65e26bae699459b2f0b85fd98c7f056c246ac585e4533b2  ansible/playbooks/deny-demo.yml
 deaf14e0eb54d03884c54ddc649b34830d23c46fbfa3a7b8918cd0f449b622bd  ansible/playbooks/leak-demo.yml
 a89abb98cb86238f487a89e0f6a2c1d313d39725f212334da88cc0c570da3fb5  ansible/playbooks/lookup-variant.yml
 40614b40b6491f84cc8a2fd859583e38a70e19b2927fd988e6b30e6ce1f05d7e  ansible/requirements.yml
 1fd13bdbecde581f0636ccd2c9e93d9371382c07050718ae24bd75dd6222bf81  docs/phase1-vault-approle.md
 987ec529c5bffbd1baa149fcb1ce7347ba25406ba3f0541ef1347606de0b964b  docs/phase2-terraform-vault.md
-5f1474785178ed48d47a2266b029a5c67f95f1cdc34d5ff6b000ed863abea4a6  docs/phase3-ansible-vault.md
-330dab8c4827872c8bc46a34ded9741a32d69ddbf9735539ed5703373a375a04  docs/threat-model.md
+bb21393e1e4495e88ba399c986e60fd24d8c17b7c132429b5a4284b5e51387ad  docs/phase3-ansible-vault.md
+1417ad997a36ee44373374554d4f5824e6eee19931f663de2020ccf5a6e4aa6a  docs/threat-model.md
 089a4585e1e9a7e6d6812f35a57d83099d54784154577cc8ec0f555c255df9d0  scripts/00-install-prereqs.sh
 dd49b73b18705c8263dc710f2e33c8b2f67eb24e0ad2e38cd55c00ebbe5183a1  scripts/ansible-approle-env.sh
 cefe67dc07cc704c57d44db7a2b132a764799b19bfa6e8a3664dff3b352db74a  scripts/bootstrap.sh
@@ -35,10 +58,10 @@ c229e868b80698325ee83f47c5a776d11e6def0c9f0fac12eb63d8b74dba0c45  scripts/config
 8aab0b3bc35bcbae874d78ee30529d8c9b1d775ea9f72b083390d873e4f4fd3b  scripts/lib/common.sh
 ec21a5a95cb1f2d2f140b6ea4edbbcb70f9a9fddf1d57cd02b3a896800051221  scripts/teardown.sh
 15ba3e443c32e427f8da8b3c57175d13826681d0ab414070b81a51ecceba79d0  scripts/tf-approle-env.sh
-6eeb63c113188d89301231feed7368b79d9cec7e292c1e9ffadd75831fc295b9  scripts/verify-all.sh
+234fb7958dc2cec8685ea9424e4e36e6649df47ad1d896b191085e5fde679385  scripts/verify-all.sh
 23c538554f151025dedda87ba0945e3259bcb062a4f650a219ac647ae42d376d  scripts/verify-phase1.sh
 b1c214bc269741e4ab5303d9bffd0036569987790191952c865473590be623ca  scripts/verify-phase2.sh
-b9a69dcd525d43cfe0a8f2d9b605b51bfb964dba5fb086b0e6eb77b5f980bb45  scripts/verify-phase3.sh
+4bedadd1fa060c38ce3b617ed7673ee535ce3c90e5eea2d5b9d3343ff101d37b  scripts/verify-phase3.sh
 458e1bcb12800557c44db429e2835108d0d522c0a7c8d4873cd8d31ac7ca2cc3  terraform/deny-demo/main.tf
 3e4a2c8e8ccc585927bf13376e563a2a279422f05fb837a67407ef00ec312c1f  terraform/insecure-demo/main.tf
 2cec3d95327c07e1e202d884a114e4b93c2403c654da46cf13f24b10bf9af699  terraform/main.tf

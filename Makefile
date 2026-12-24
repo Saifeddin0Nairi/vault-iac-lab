@@ -80,8 +80,8 @@ ansible-deps:  ## Install community.hashi_vault into ansible/collections/
 	@echo "hvac was NOT installed by the line above — it is a Python library,"
 	@echo "not a Galaxy collection, and it must be importable by the SAME"
 	@echo "interpreter that runs ansible-core:"
-	@echo "    pipx install:  pipx inject ansible-core hvac"
-	@echo "    venv install:  <venv>/bin/pip install hvac"
+	@echo "    pipx:  readlink -f ~/.local/bin/ansible   ->   pipx inject <that venv> hvac"
+	@echo "    venv:  <venv>/bin/pip install hvac"
 	@echo "If it is missing, the first Vault task fails with:"
 	@echo "    Failed to import the required Python library (hvac) on ..."
 

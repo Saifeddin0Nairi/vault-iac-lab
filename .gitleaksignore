@@ -1,0 +1,16 @@
+# .gitleaksignore - reviewed findings that are deliberately not fixed.
+#
+# One gitleaks fingerprint per line. scripts/verify-all.sh passes this file
+# explicitly, so the location does not depend on where you run it from.
+#
+# Adding a line here is a DECISION, not a workaround. If you cannot
+# write the justification, do not add the line.
+#
+# ---- empty on purpose --------------------------------------------
+# The August 2026 repository listed two findings here: an invented hvs.
+# token and an invented SecretID in the Phase 1 write-up. They had been
+# committed before `make hooks` had ever run, and a gate installed on
+# day two cannot protect day one.
+#
+# This repository starts with the gate, and both values were redacted
+# before the first commit. There is nothing left to accept.

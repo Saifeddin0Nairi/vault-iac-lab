@@ -35,8 +35,10 @@ ansible-core 2.19.12, not assumed.
 | 25 | `.retry` files | repo root, `<playbook>.retry` | Not a secret — a list of hosts that failed. It is still untracked litter that a `git add -A` commits, and it tells a reader exactly which of your machines are broken | `retry_files_enabled = false` (already the ansible-core default since 2.8, set explicitly so a future edit has to argue with a comment). `*.retry` gitignored. Counted by CHECK 6 |
 | 26 | **ControlMaster sockets** | `~/.ansible/cp/<hash>` — dir `0700`, socket `0600` | Not a credential, something worse: an **already-authenticated** channel to the target, usable with no key and no password for `ControlPersist` seconds after the play ends. Default is 60s | `ControlPersist=10s` in `ansible/ansible.cfg`. Long enough to keep a play fast, short enough that the window is shut before you finish reading the recap. `make ansible-facts` counts live sockets. **Prod:** the socket directory belongs on a per-user tmpfs, not in `$HOME` |
 | 27 | **The fact, after the play** | the `ansible-playbook` process heap | A non-cacheable `set_fact` is never written anywhere and dies with the process — but while the process lives, the value is in RAM, which the kernel may page to the **WSL2 swap file** (row 6), and any later task that templates it **without** `no_log` re-exposes it | Nothing is cacheable; PLAY 3 revokes the Vault token so the *token* is dead even if the memory is recovered; the become password's blast radius is one container. The real control for the memory itself is row 6's `swap=0`. **Prod:** short-TTL dynamic credentials, so a recovered value is already expired |
-| 28 | **The private key in `ssh-agent`** | the agent process's heap; `/proc/<agent-pid>/mem` | The honest answer to "Ansible needs the private key". It is never written to a file — it goes Vault → module return value → `ssh-add` stdin → agent memory. But the agent's memory is readable by **the same UID and by root**, and it is pageable | `ssh-add -t 900` expires it; PLAY 3 runs `ssh-add -D`; `make ansible-agent-stop` kills the agent; the agent is a **throwaway** started by `ansible-approle-env.sh`, never your personal one. `verify-phase3.sh` CHECK 5 greps the repo, `~/.ansible` and `~/.vault-lab` for `BEGIN OPENSSH PRIVATE KEY` and fails if it finds one. **Prod:** an SSH CA issuing 5-minute certificates, so there is no long-lived private key to hold |
+| 28 | **The private key in `ssh-agent`** | the agent process's heap; `/proc/<agent-pid>/mem` | The honest answer to "Ansible needs the private key". It is never written to a file — it goes Vault → module return value → `ssh-add` stdin → agent memory. But the agent's memory is readable by **the same UID and by root**, and it is pageable | `ssh-add -t 900` expires it; PLAY 3 runs `ssh-add -D`; `make ansible-agent-stop` kills the agent; the agent is a **throwaway** started by `ansible-approle-env.sh`, never your personal one. `verify-phase3.sh` CHECK 5 greps the repo, `~/.ansible` and `~/.vault-lab` for `BEGIN OPENSSH ... PRIVATE KEY` and fails if it finds one. **Prod:** an SSH CA issuing 5-minute certificates, so there is no long-lived private key to hold |
 | 29 | **The hash in `/etc/shadow`** | `docker exec vault-lab-ssh-target cat /etc/shadow` | The sudo password's sha512-crypt hash necessarily lands on the target — that is what a password *is*. Anyone in the `docker` group (effectively root) can read it and run it through a cracker offline | 32 random alphanumeric characters, so offline cracking is not a threat model, it is arithmetic. Crucially it is **NOT** in `docker inspect` — that is the entire reason `USER_PASSWORD` was kept out of `docker_container.env` in Phase 2. `verify-phase3.sh` CHECK 3 compares this hash to Vault's byte for byte |
+
+| 30 | **A module's own working file** | `remote_tmp` on the target (`/root/.ansible/tmp` when `become: true`) | Row 21's `pipelining = true` removes the module PAYLOAD, not every file a module creates. `ansible.builtin.replace` with `validate` must write a candidate file before `visudo` can check it; `ansible.builtin.copy` stages through `atomic_move`. Observed on the first real run: *Module remote_tmp /root/.ansible/tmp did not exist and was created with a mode of 0700* | **Arranged away, not prevented.** The only two tasks that stage a file carry non-confidential content — a copy of `/etc/sudoers` and the deliberately non-secret `/etc/vault-lab-phase3.stamp`. Everything confidential travels on **stdin**: the become password to `sudo -S`, the hash to `chpasswd --encrypted`, the private key to `ssh-add`. **Prod:** `remote_tmp` on a tmpfs, and treat any module that needs a temp file for a secret value as a design error |
 
 ## Accepted weaknesses
 
@@ -71,6 +73,20 @@ and ships no interpreter, so PLAY 2 runs `apk add --no-cache python3` through
 is undone by any `docker rm`. Acceptable in a lab; in production the
 interpreter is part of the image, and a host that needs `raw` to bootstrap
 itself is a host your golden image failed to cover.
+
+**The secret scan on GitHub runs after the push.** The commit hook stops a
+secret before it enters Git, but only on a machine where `make hooks` has been
+run, and `git commit --no-verify` walks past it. GitHub Actions repeats the
+scan on every push, where nobody can skip it. That scan **detects** a leak and
+cannot prevent one: by then the value is on GitHub, so the answer is to rotate
+it, not to delete the commit.
+
+The August 2026 repository showed why the order matters. Its first commit was
+made before `make hooks` had ever been run, and it carried two invented
+credentials from the Phase 1 write-up. **A gate installed on day two cannot
+protect day one.** Here the first commit is the gate itself, both values were
+redacted before the write-up was committed, and `.gitleaks.toml` still refuses
+to allowlist `docs/`.
 
 **A single human holds all five unseal shares.** Shamir's whole point is split
 custody; a lab on one laptop cannot deliver it.

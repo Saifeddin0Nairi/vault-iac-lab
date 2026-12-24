@@ -207,8 +207,34 @@ check_key_never_on_disk() {
 
   # 5a — nothing on this machine looks like the private key.
   local key_hits
-  key_hits="$(grep -rl --binary-files=without-match 'BEGIN OPENSSH PRIVATE KEY' \
-                "$REPO_ROOT" "$HOME/.ansible" "$VAULT_LAB_HOME" 2>/dev/null | grep -v '/\.git/' || true)"
+  # The signature is ASSEMBLED HERE, never written out whole. The first
+  # version of this check matched the phrase BEGIN OPENSSH ... PRIVATE KEY and
+  # found itself, plus both write-ups that describe it: three false
+  # positives and a FAIL on a clean repo. Matching the longer PEM delimiter
+  # instead failed the same way as soon as the fix was documented.
+  #
+  # Splitting it means the complete string exists in no file this scan
+  # reads. Nothing is exempted from the scan - not the docs, not this
+  # script - because a key pasted into a write-up is still a key.
+  local pem_head='-----BEGIN OPENSSH' pem_tail='PRIVATE KEY-----' pem
+  pem="${pem_head} ${pem_tail}"
+
+  # Cheap insurance. An empty pattern makes `grep -F -e ""` match every file
+  # on the machine, which would turn this check into a wall of false FAILs
+  # that nobody reads. A detector that can fail open is worse than none.
+  [[ -n "$pem_head" && -n "$pem_tail" && ${#pem} -gt 20 ]] \
+    || { fail "CHECK 5 could not build its search pattern - the check did NOT run"; return; }
+
+  # Two patterns, deliberately. -F is a literal match; the second is a
+  # regex requiring the delimiter alone on its own line, which is what the
+  # first line of a real key file looks like. The first catches a key
+  # embedded in a log as an escaped one-line JSON string, where the
+  # delimiter sits mid-line and the anchored form would miss it.
+  key_hits="$( { grep -rlF --binary-files=without-match -e "$pem" \
+                   "$REPO_ROOT" "$HOME/.ansible" "$VAULT_LAB_HOME" 2>/dev/null || true
+                 grep -rlE --binary-files=without-match -e "^${pem}[[:space:]]*\$" \
+                   "$REPO_ROOT" "$HOME/.ansible" "$VAULT_LAB_HOME" 2>/dev/null || true
+               } | grep -v '/\.git/' | sort -u || true)"
   if [[ -z "$key_hits" ]]; then
     pass "no OpenSSH private key in the repo, ~/.ansible or ~/.vault-lab"
   else
@@ -364,8 +390,11 @@ show_audit() {
     | grep -i 'ansible-policy' | tail -n 5 | sed 's/^/    /' \
     || warn "could not read the audit log — is the file audit device enabled?"
   printf '\n'
-  info "one line per ansible-playbook run, not one per task. If you see a burst of"
-  info "them a second apart, a lookup is being re-evaluated — see docs §5."
+  info "ONE login per ansible-playbook run. verify-phase1.sh, verify-phase2.sh and"
+  info "this script each mint one of their own, and make ansible-run sources the"
+  info "helper again inside the recipe - so correlate by time with what you ran."
+  info "Two within a second of each other from a SINGLE play is the real warning"
+  info "sign: a Vault lookup is being re-evaluated. See docs section 5."
   printf '\n'
 
   hr; printf '  Audit trail — the denial CHECK 2 just produced\n'; hr

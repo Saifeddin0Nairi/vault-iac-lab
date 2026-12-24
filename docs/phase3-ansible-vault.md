@@ -11,7 +11,7 @@
 | **Adds** | `secret/ansible/become`, the whole `ansible/` tree, `configure-phase3.sh`, `ansible-approle-env.sh`, `verify-phase3.sh` |
 | **Changes** | `vault/ansible-policy.hcl`, `scripts/lib/common.sh`, `scripts/verify-all.sh`, `Makefile`, `README.md`, `docs/threat-model.md`, `.pre-commit-config.yaml` — seven files, each diffed in §1.2 |
 | **Must-fail proof** | `make ansible-deny` — the **terraform** AppRole is refused the become password, HTTP 403 |
-| **Verified on hardware** | **Not yet.** Phase 2's `46 passed / 0 failed` is the starting state; Phase 3 has not been run against a live Vault. |
+| **Verified on hardware** | `make verify-all`: 58 passed, 0 failed, 0 skipped, sections A–H. Tag `phase3-verified` |
 | **Done means** | `make verify-all` exits 0 across all three phases on your machine. Nothing else counts. |
 | **Written before the first run** | Everything that needs Docker, Vault, Terraform or the target host. Those blocks are labelled **EXPECTED OUTPUT**. |
 | **Measured before the first run** | `community.hashi_vault 7.1.0` against a stub HTTP server returning Vault-shaped 200/400/403 responses, on **two** ansible-core versions: `2.19.12` and **`2.21.2` — the one this lab uses**. Every `-vvv` block below is **real captured output**, reproduced verbatim; the only fiction is the host it talked to. Where the two versions print differently, both are shown (§2 "Version note"). Plus: `shellcheck -x` clean on all 12 scripts, `bash -n`, `ansible-playbook --syntax-check` on all 4 playbooks, `ansible-config dump` to confirm every `ansible.cfg` setting takes effect, HCL parse + duplicate-`path` check on both policy files, the pre-commit block filter tested against 7 must-block / 7 must-pass paths, and `make -n`. |
@@ -136,7 +136,7 @@ Vault ──HTTP body──▶ hvac ──▶ vault_kv2_get return value ──�
 | Is "secrets never touch disk" therefore true? | **Yes for the key material, and only because the agent exists.** Drop the agent and use `ansible_ssh_private_key_file` and the claim collapses immediately. |
 
 `verify-phase3.sh` CHECK 5 measures it instead of trusting it: it greps the repo,
-`~/.ansible` and `~/.vault-lab` for `BEGIN OPENSSH PRIVATE KEY` and fails if it
+`~/.ansible` and `~/.vault-lab` for `BEGIN OPENSSH ... PRIVATE KEY` and fails if it
 finds anything.
 
 ---
@@ -481,6 +481,52 @@ play is idempotent from either state.
 
 ---
 
+### 4.3 Rotation order, and the lockout it causes
+
+`./scripts/configure-phase3.sh --rotate` writes a new KV version. The target
+host does not find out. And because Phase 3 has already made sudo demand a
+password, the next run fails at the first privileged task:
+
+**EXPECTED OUTPUT**
+
+```
+TASK [Bootstrap python3 on the target (the image has none)] ********************
+[ERROR]: Task failed: Incorrect sudo password
+```
+
+Read that carefully, because it is not a bug in sudo or in Ansible. **The
+credential required to deliver the new credential is the old credential, and
+rotating is what took it away.** Any rotation that invalidates the old secret
+before every consumer has taken the new one produces exactly this, and in
+production it produces it on hosts you cannot reach.
+
+The fix is the rotation **window**, which is what every real rollover does:
+accept old *and* new until every consumer has caught up, then stop accepting
+old. KV v2 makes it almost free, because the previous version is still there.
+
+| step | who | what |
+|---|---|---|
+| 1 | operator | `--rotate` writes version N. Version N-1 is still readable |
+| 2 | PLAY 1 | fetches N **and** N-1 |
+| 3 | PLAY 2 | probes sudo with N. Succeeds on a caught-up host, and the fallback never fires |
+| 4 | PLAY 2 | if N is refused, retries with N-1 — *this host is mid-rotation* |
+| 5 | PLAY 2 | `ansible.builtin.user` installs N's hash |
+| 6 | PLAY 2 | switches back to N and runs `sudo -k`, so the rest of the play genuinely exercises the new password rather than riding sudo's 15-minute timestamp cache |
+| 7 | operator | once every host is on N, N-1 can be destroyed: `vault kv destroy -versions=N-1 secret/ansible/become` |
+
+Step 6 is the one people forget. Without it the play appears to work and you
+have proven nothing, because sudo never asked again.
+
+If a host is outside the window entirely — it holds a password Vault no longer
+remembers — no play can rescue it, and pretending otherwise is how you end up
+with a fleet you cannot administer. The play says so and names the out-of-band
+route, which in this lab is `docker restart vault-lab-ssh-target` (the image
+re-appends `NOPASSWD` on every start) and in production is your console, your
+hypervisor, or your hands. **Keeping one authentication path that does not
+depend on the secret you are rotating is not a lab shortcut. It is the design.**
+
+---
+
 ## 5. One play, one login
 
 ### 5.1 The measurement
@@ -631,7 +677,7 @@ control and where it is asserted:
 | 25 | **`.retry` files** — a list of your failed hosts, committed by a lazy `git add -A` | `retry_files_enabled = false`; `*.retry` gitignored **and** now hook-blocked | CHECK 6 |
 | 26 | **ControlMaster sockets** in `~/.ansible/cp` — an already-authenticated channel, reusable with no key | `ControlPersist=10s` instead of the default 60s | `make ansible-facts`, CHECK 6 |
 | 27 | **The fact after the play** — not written anywhere, but live in the process heap, which WSL2 can page to swap | nothing cacheable; PLAY 3 revokes the token; row 6's `swap=0` is the real control | — |
-| 28 | **The private key in the agent** — never a file, but agent memory is readable by the same UID and by root | `ssh-add -t 900`, PLAY 3's `ssh-add -D`, a throwaway agent | CHECK 5 greps for `BEGIN OPENSSH PRIVATE KEY` |
+| 28 | **The private key in the agent** — never a file, but agent memory is readable by the same UID and by root | `ssh-add -t 900`, PLAY 3's `ssh-add -D`, a throwaway agent | CHECK 5 greps for `BEGIN OPENSSH ... PRIVATE KEY` |
 | 29 | **The hash in `/etc/shadow`** — necessarily on the target; readable by anyone in the `docker` group | 32 random alphanumerics; **not** in `docker inspect`, which is why `USER_PASSWORD` stayed out of `docker_container.env` | CHECK 3 compares it to Vault byte for byte |
 
 ### 7.1 `pipelining` — the measurement
@@ -690,6 +736,43 @@ Three caveats, and they are the reason the answer is not simply "it disappears":
 Run `make ansible-facts` after a play. Every number it prints should be `0`.
 
 ---
+
+### 7.3 What pipelining does NOT do
+
+Row 21 is about the AnsiballZ **payload** — the module code plus its
+arguments. `pipelining = true` removes that file, and only that file. A
+module is still free to create its own working file on the target, and some
+must:
+
+```
+[WARNING]: Module remote_tmp /root/.ansible/tmp did not exist and was created
+with a mode of 0700, this may cause issues when running as another user.
+```
+
+That is `ansible.builtin.replace` with `validate: 'visudo -cf %s'`. Validation
+means "write a candidate file, run visudo against it, and only then move it
+into place" — there is no way to do that without a file. `ansible.builtin.copy`
+does the same for the stamp, via `atomic_move`.
+
+So the accurate claim is narrower than "nothing touches the target's disk":
+
+| | reaches `remote_tmp` on the target | secret? |
+|---|---|---|
+| module payload + arguments | **no** — piped to the interpreter (row 21) | would be |
+| `replace` validation copy of `/etc/sudoers` | yes, `0700` dir, removed after | no |
+| `copy` staging of `/etc/vault-lab-phase3.stamp` | yes, `0700` dir, removed after | no, by design |
+| the become password | **no** — `sudo -S` reads it from the process's stdin | yes |
+| the password hash | **no** — `chpasswd --encrypted` reads it from stdin | yes |
+| the SSH private key | **no** — never leaves the controller | yes |
+
+**Nothing in the "secret" column touches the target's disk.** That is not luck:
+the stamp's content was chosen to be non-confidential precisely so the one task
+that *must* stage a file has nothing worth staging. Design the file-writing
+tasks to carry no secret, and the ones that carry secrets to need no file.
+
+The warning itself is benign here — `/root/.ansible/tmp` did not exist, root
+created it `0700`, and it will not appear again. It matters only when several
+different `become` users share a controller-chosen tmp path.
 
 ## 8. Ansible Vault flat files vs HashiCorp Vault runtime lookup
 
@@ -937,8 +1020,50 @@ because a correctly configured pipeline never produces one.
 | 2 | **MUST FAIL** — the terraform AppRole gets 403 on the same path |
 | 3 | the hash in the target's `/etc/shadow` is **byte-identical** to Vault's `password_hash` — so Ansible set it, not `docker inspect`, not you |
 | 4 | `sudo -k -n /bin/true` inside the container **fails** with *a password is required*, there are **0** `NOPASSWD` rules left, and `/etc/vault-lab-phase3.stamp` exists — a privileged write that only the Vault password could have authorised |
-| 5 | the key from Vault loads into a throwaway agent and logs in over SSH, and no file under the repo, `~/.ansible` or `~/.vault-lab` contains `BEGIN OPENSSH PRIVATE KEY` |
+| 5 | the key from Vault loads into a throwaway agent and logs in over SSH, and no file under the repo, `~/.ansible` or `~/.vault-lab` contains `BEGIN OPENSSH ... PRIVATE KEY` |
 | 6 | the live become password appears in **no** file under the repo or `~/.ansible` (grep pattern fed on stdin, never in `argv`), and the counts for `.retry`, `ansible*.log`, fact caches, `AnsiballZ_*` leftovers and control sockets are all `0` |
+
+**A detector that spells out its own signature will find itself.** CHECK 5
+first searched for the phrase `BEGIN OPENSSH ... KEY` and matched three files —
+`verify-phase3.sh`, this document, and `threat-model.md` — the three places that
+*describe* the check. A clean repository failed.
+
+The obvious fix, "match the longer PEM delimiter instead", failed the same way
+the moment the fix was documented: the new comment and this paragraph both
+contained the longer string. A bigger literal buys you one round.
+
+CHECK 5 now **assembles** its pattern at run time from two fragments, so the
+complete signature exists in no file the scan reads. It runs two greps — the
+delimiter anywhere in a file, which catches a key embedded in a log as an
+escaped one-line JSON string, and the delimiter alone on its own line, which is
+what the first line of a real key file looks like. Nothing is exempted, not even
+the documentation, because a key pasted into a write-up is still a key.
+
+**It happened three times in one afternoon, and the third one had teeth.**
+Round one: CHECK 5 searched for a phrase and found its own source. Round two:
+the fix's comment spelled out the longer signature, so the fixed check found the
+fix. Round three: `pre-commit`'s own `detect-private-key` hook — which
+substring-matches a blacklist against file content — matched the comment *and*
+the two documents, and refused the commit. A control designed to stop key
+material was stopped by a document *about* key material.
+
+The right response to round three was not to disable the hook or add an
+exclusion. It was to write the phrase differently in prose, and to add a check
+to `verify-all.sh` section B that scans exactly what `git add -A` would stage,
+so the failure shows up in `make verify-static` rather than as a mysterious
+blocked commit. That check assembles its own markers, for the obvious reason.
+
+Three rounds of the same mistake is not three mistakes. It is one: **a literal
+signature and the documentation of that signature cannot live in the same
+scanned tree.** Assemble the pattern, scope the scan to what can actually be
+committed, and never fix a false positive by narrowing what the control looks at.
+
+That last point is the one worth taking to an interview. The tempting fix is an
+allowlist — "ignore `docs/`" — and it is wrong: it blinds the check to the exact
+place a careless copy-paste lands. Assemble the signature, exempt nothing, and
+match the artefact rather than the vocabulary. A signature broad enough to match
+*discussion* of the thing will fire on your runbooks, your tickets and your wiki,
+and every one of those alerts teaches somebody to ignore the next one.
 
 CHECKs 3, 4 and the login half of 5 **skip** if the target container is not
 running, because Terraform owns that container and its absence is a Phase 2 state,

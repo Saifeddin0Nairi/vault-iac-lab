@@ -164,7 +164,7 @@ section_toolchain() {
 # B — repo integrity
 # ══════════════════════════════════════════════════════════════════
 EXPECTED_FILES=(
-  ".env.example" ".gitattributes" ".gitignore" ".gitleaks.toml" ".pre-commit-config.yaml"
+  ".env.example" ".gitattributes" ".gitignore" ".gitleaks.toml" ".gitleaksignore" ".pre-commit-config.yaml"
   "Makefile" "README.md"
   "docs/phase1-vault-approle.md" "docs/phase2-terraform-vault.md" "docs/threat-model.md"
   "scripts/00-install-prereqs.sh" "scripts/bootstrap.sh" "scripts/configure.sh"
@@ -305,6 +305,42 @@ section_repo() {
     done
     grep -Eq '^[[:space:]]*log_path *=' "$acfg" && { bad "ansible/ansible.cfg sets log_path — task results would be written in cleartext"; acfg_ok=0; }
     (( acfg_ok )) && good "ansible/ansible.cfg still sets pipelining, fact_caching, retry_files and no log_path"
+  fi
+
+  # Nothing committable may contain a literal that pre-commit's
+  # detect-private-key hook blacklists. Learned three times over: CHECK 5
+  # matched its own search string, its fix matched the fix's own comment,
+  # and then this repo's commit gate matched both. The markers below are
+  # ASSEMBLED for exactly that reason - spelling one out would make this
+  # check fail on itself, which is the whole joke.
+  #
+  # Scope is what `git add -A` would stage: tracked plus untracked-not-
+  # ignored. Scanning the working tree instead would walk
+  # ansible/collections/, whose upstream docs legitimately contain these
+  # strings, and report a leak that cannot be committed.
+  local pk_b1='BEGIN' pk_b2='PRIVATE KEY' pk_marker
+  local -a pk_files=() pk_hits=()
+  if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    while IFS= read -r -d '' pk_marker; do pk_files+=("$REPO_ROOT/$pk_marker"); done \
+      < <(git -C "$REPO_ROOT" ls-files -co --exclude-standard -z 2>/dev/null)
+  fi
+  if (( ${#pk_files[@]} == 0 )); then
+    soft "not a git repository - the detect-private-key pre-scan needs git to know what is committable"
+  else
+    for pk_marker in "$pk_b1 RSA $pk_b2" "$pk_b1 DSA $pk_b2" "$pk_b1 EC $pk_b2" \
+                     "$pk_b1 OPENSSH $pk_b2" "$pk_b1 $pk_b2" "$pk_b1 ENCRYPTED $pk_b2"; do
+      while IFS= read -r f; do
+        [[ -n "$f" ]] && pk_hits+=("${f#"$REPO_ROOT"/}")
+      done < <(grep -lF --binary-files=without-match -e "$pk_marker" "${pk_files[@]}" 2>/dev/null || true)
+    done
+    if (( ${#pk_hits[@]} == 0 )); then
+      good "no committable file carries a literal detect-private-key blacklists"
+    else
+      bad "these would BLOCK 'git commit' via the detect-private-key hook:"
+      printf '%s\n' "${pk_hits[@]}" | sort -u | sed 's/^/        /'
+      note "if it is real key material: shred it and rotate."
+      note "if it is prose about key material: break the phrase up. Do NOT remove the hook."
+    fi
   fi
 
   if have terraform; then
@@ -494,7 +530,11 @@ section_git() {
   else soft "pre-commit hook not installed — make hooks"; fi
 
   if have gitleaks; then
-    if gitleaks git --redact --no-banner "$REPO_ROOT" >/dev/null 2>&1; then
+    # -i points gitleaks at .gitleaksignore explicitly. Its default is the
+    # CURRENT directory, so without this the history scan silently changes
+    # verdict depending on where you invoked the script from - a check whose
+    # answer depends on the cwd you happened to be in is not a check.
+    if gitleaks git --redact --no-banner -i "$REPO_ROOT" "$REPO_ROOT" >/dev/null 2>&1; then
       good "gitleaks: no secret anywhere in the git history"
     else
       bad "gitleaks found something — run: make scan"
