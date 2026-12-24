@@ -197,7 +197,9 @@ This is a portfolio lab. Every one of the following is a real limitation of
 **1. One person holds all five unseal shares, and `generate-root` still works
 after the revocation.** Phase 4.3 revokes the bootstrap root token — and
 `~/.vault-lab/init.json` is exactly as dangerous afterwards, because 3 of its 5
-shares reconstruct a root token through `vault operator generate-root`. The risk
+shares reconstruct a root token through `vault operator generate-root`. (Vault 2.0
+also asks for one line in its configuration file, which the same person can write;
+`make recover-root` prints the steps.) The risk
 **moved**, from a bearer token anyone reading the file could replay to a ceremony
 someone has to perform. It did not leave. `verify-phase4.sh` CHECK 8 prints that
 qualifier on every run so the number is never quoted without it. *Rows 1, 42, 44.*

@@ -1942,7 +1942,17 @@ make recover-root        # ./scripts/configure-operator.sh --recovery
 
 It needs no token. It needs the quorum — which is the whole design.
 
+**Vault 2.0 added a condition.** `generate-root` now answers `403` to a caller
+without a token, whatever shares it holds
+([important changes, 2.0.0](https://developer.hashicorp.com/vault/docs/updates/important-changes)),
+and the operator's token is refused too. Step 0 opens the ceremony in Vault's
+configuration file, and step 5 closes it again.
+
 ```bash
+# 0. open the ceremony. The restart seals Vault; make resume unseals it.
+echo 'enable_unauthenticated_access = ["generate-root"]' >> vault/config.hcl
+docker restart vault && make resume
+
 # 1. start it. Prints a Nonce and a one-time OTP. WRITE BOTH DOWN;
 #    the OTP is shown once and it is what decodes the result.
 vault operator generate-root -init
@@ -1957,15 +1967,23 @@ vault operator generate-root -decode=<encoded token> -otp=<otp>
 
 # 4. use it, then GIVE IT BACK.
 export VAULT_TOKEN=<the decoded token>
-./scripts/configure-operator.sh          # re-apply operator-policy
+./scripts/configure-operator.sh          # policy, and a new password
 vault token revoke -self
+
+# 5. close it. Do not leave without this one.
+sed -i '/enable_unauthenticated_access/d' vault/config.hcl
+docker restart vault && make resume
+vault operator generate-root -init       # must answer 403 again
+git status --short                       # must print nothing
 
 # abandon a half-finished ceremony:  vault operator generate-root -cancel
 # is one in progress?                vault operator generate-root -status
 ```
 
-**This ceremony has not been rehearsed on this build.** Confirm the flag names
-while it is not 3am:
+**Rehearsed on Vault 2.0.4 on 2026-12-24, all six steps.** Without step 0 it stops
+at step 1 with `permission denied`, which is what the August version of this page
+would have run into. After a Vault upgrade, confirm the flag names while it is not
+3am:
 
 ```bash
 vault operator generate-root -help

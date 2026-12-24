@@ -611,8 +611,17 @@ main_recovery() {
   operator-policy deliberately does not have. It needs no existing token -
   it needs the QUORUM. That is the whole design.
 
+  Vault 2.0 added a condition. It answers 403 to generate-root when the
+  caller has no token, whatever shares it holds, and the operator's token is
+  refused too. Step 0 opens the ceremony in Vault's configuration file and
+  step 5 closes it again.
+
   Shares live in ~/.vault-lab/init.json .unseal_keys_b64[] (all five, one
   laptop - threat-model rows 1 and 42; in production they are five people).
+
+    # 0. open the ceremony. The restart seals Vault; make resume unseals it.
+    echo 'enable_unauthenticated_access = ["generate-root"]' >> vault/config.hcl
+    docker restart vault && make resume
 
     # 1. start the ceremony. Prints a Nonce and a one-time OTP.
     #    WRITE BOTH DOWN. The OTP is shown once and decodes the result.
@@ -631,14 +640,21 @@ main_recovery() {
     #    thing you just spent a phase removing.
     export VAULT_TOKEN=<the decoded token>
     ...fix whatever needed fixing...
-    ./scripts/configure-operator.sh          # re-apply operator-policy
+    ./scripts/configure-operator.sh          # policy, and a new password
     vault token revoke -self
+
+    # 5. close it. Do not leave without this one.
+    sed -i '/enable_unauthenticated_access/d' vault/config.hcl
+    docker restart vault && make resume
+    vault operator generate-root -init       # must answer 403 again
+    git status --short                       # must print nothing
 
   Abandon a half-finished ceremony with:   vault operator generate-root -cancel
   Check whether one is in progress with:   vault operator generate-root -status
 
-  This ceremony has not been rehearsed on this build. Confirm the flag
-  names before you need them, while it is not 3am:
+  Rehearsed on Vault 2.0.4 on 2026-12-24, all six steps. Without step 0 it
+  stops at step 1 with "permission denied". After a Vault upgrade, confirm
+  the flag names before you need them, while it is not 3am:
 
     vault operator generate-root -help
 
