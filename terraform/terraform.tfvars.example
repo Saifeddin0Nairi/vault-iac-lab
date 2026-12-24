@@ -1,0 +1,29 @@
+# ══════════════════════════════════════════════════════════════════
+# terraform/terraform.tfvars.example
+#
+# Copy to terraform.tfvars, which is gitignored AND blocked by gitleaks:
+#
+#   printf 'vault_role_id = "%s"\n' \
+#     "$(cat ~/.vault-lab/approle/terraform.role_id)" \
+#     > terraform/terraform.tfvars
+#
+# The RoleID belongs here. The SecretID NEVER does — not in this file, not
+# in any file. It arrives only through the environment:
+#
+#   source ./scripts/tf-approle-env.sh
+#
+# If you ever find yourself typing vault_secret_id below, stop: that single
+# line is the exact anti-pattern this whole project exists to eliminate, and
+# the gitleaks pre-commit hook will refuse the commit anyway.
+# ══════════════════════════════════════════════════════════════════
+
+vault_role_id = "PASTE-FROM-~/.vault-lab/approle/terraform.role_id"
+
+# Defaults below match scripts/configure-phase2.sh. Override only if you
+# changed the compose port mapping or the database names.
+#
+# vault_addr        = "http://127.0.0.1:8200"
+# postgres_host     = "127.0.0.1"
+# postgres_port     = 15432
+# postgres_database = "appdb"
+# ssh_target_port   = 2222

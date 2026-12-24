@@ -65,12 +65,15 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       # 4. Code checks
-      - name: Code checks (full history scan, commit hooks)
+      - name: Code checks (full history scan, commit hooks, static checks)
         run: ./tools/lab.sh checks
 
       # 5. The lab, built from an empty machine in the report's order
       - name: "Week 1: Vault, access policies and AppRole"
         run: ./tools/lab.sh week1
+
+      - name: "Week 2: Terraform logs in to Vault"
+        run: ./tools/lab.sh week2
 
       # 6. Evidence: the output of every step, kept even when a step fails.
       #    It is scanned first, because anyone who can read the run can download it.

@@ -56,6 +56,58 @@ services:
       retries: 5
       start_period: 10s
 
+  # ═══ PHASE 2 ═══ the database Vault mints dynamic credentials against ═══
+  #
+  # Vault's database secrets engine refuses to configure a connection it
+  # cannot reach (verify_connection defaults to true), so a real PostgreSQL
+  # has to exist before `database/config/pg-appdb` can be written. This is it.
+  #
+  # Two different addresses reach this container and both are needed:
+  #   vault   -> postgres:5432          (compose network, service name)
+  #   WSL2 tf -> 127.0.0.1:15432        (published port, below)
+  postgres:
+    image: postgres:${POSTGRES_VERSION:-17-alpine}
+    container_name: vault-lab-postgres
+    profiles: ["dev", "prod"]
+    ports:
+      # 15432, not 5432. A PostgreSQL installed inside the distro, or another
+      # lab, will already own 5432 — and this listener has no TLS.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
+    environment:
+      # Generated into vault/.env (mode 0600, gitignored) by
+      # scripts/lib/common.sh :: pg_env_init. Compose fails loudly rather than
+      # falling back to a default, because a known default superuser password
+      # on a published port is exactly the bug this project exists to remove.
+      #
+      # This password is used ONCE, by initdb. Every later admin action goes
+      # over the container's local socket, and every application login is a
+      # dynamic role minted by Vault. See docs/phase2-terraform-vault.md.
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?missing — run ./scripts/configure-phase2.sh, or: make vault/.env}"
+      POSTGRES_USER: "postgres"
+      # POSTGRES_DB is deliberately NOT set. appdb is created by
+      # vault/postgres-init.sql with app_owner as its owner, which is what
+      # lets the revocation statements hand objects back cleanly.
+    command:
+      - "postgres"
+      # These two turn the database into a second, independent witness: after
+      # a terraform apply the log shows `connection authorized: user=v-approle-
+      # terraform-...`, proving the credential was real and was used, even
+      # though it no longer exists anywhere by the time you read the log.
+      - "-c"
+      - "log_connections=on"
+      - "-c"
+      - "log_disconnections=on"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
 volumes:
   vault-data:
   vault-logs:
+  postgres-data:

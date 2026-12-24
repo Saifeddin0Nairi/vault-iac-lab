@@ -1,0 +1,41 @@
+# phase2-manifest.sha256 — run from inside ~/vault-iac-lab:
+#     sha256sum -c phase2-manifest.sha256
+# Rev 3, 2026-08-22: post-first-run fixes (revocation, plan-file workflow,
+# lease cleanup, doc corrections). 32 tracked files.
+# Amended by hand on 2026-12-24, during the December 2026 rebuild:
+#   exact versions for the three providers and the SSH host image;
+#   the Phase 1 write-up lost two made-up credentials and trailing spaces.
+# Amended by hand on 2026-12-24, during the December 2026 rebuild:
+#   neutral wording in the write-ups; no fact, number or command changed.
+60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
+056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
+5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
+788634d61ad00b0bdc6605f03d8775246c4a8966e7e65994e7cd7ed7b9774e2d  .gitleaks.toml
+069a2af87314582e947a777562f30a50909c5e6a4ac7e4ac3a04635310b91ab0  .pre-commit-config.yaml
+594b03b6876077b4a84fcdb49f2d0ff6988e7f148f4dfad096f250e61ca1dbf5  Makefile
+09218e8d6fcd0a54a569ac5f6dbab12125cc41c2590168fda694a9ad51246f27  README.md
+1fd13bdbecde581f0636ccd2c9e93d9371382c07050718ae24bd75dd6222bf81  docs/phase1-vault-approle.md
+987ec529c5bffbd1baa149fcb1ce7347ba25406ba3f0541ef1347606de0b964b  docs/phase2-terraform-vault.md
+acaaf7dba431b9aa99f4b480605ea413305328809101d81e708444912486ca25  docs/threat-model.md
+089a4585e1e9a7e6d6812f35a57d83099d54784154577cc8ec0f555c255df9d0  scripts/00-install-prereqs.sh
+cefe67dc07cc704c57d44db7a2b132a764799b19bfa6e8a3664dff3b352db74a  scripts/bootstrap.sh
+d0e8c0e5112b7a6497092b8fc18e3a2fe29b5c294f32ea4ef05ccefed6c56c19  scripts/configure-phase2.sh
+c229e868b80698325ee83f47c5a776d11e6def0c9f0fac12eb63d8b74dba0c45  scripts/configure.sh
+38de5a2c2c25706bf464f671ebca6cdddec11b30f136f99d2db74f93e03e7b82  scripts/lib/common.sh
+ec21a5a95cb1f2d2f140b6ea4edbbcb70f9a9fddf1d57cd02b3a896800051221  scripts/teardown.sh
+15ba3e443c32e427f8da8b3c57175d13826681d0ab414070b81a51ecceba79d0  scripts/tf-approle-env.sh
+d631236eee577763c2bec25f01eb4edeea13756e9bd3cc61e9fc897320848256  scripts/verify-all.sh
+23c538554f151025dedda87ba0945e3259bcb062a4f650a219ac647ae42d376d  scripts/verify-phase1.sh
+b1c214bc269741e4ab5303d9bffd0036569987790191952c865473590be623ca  scripts/verify-phase2.sh
+458e1bcb12800557c44db429e2835108d0d522c0a7c8d4873cd8d31ac7ca2cc3  terraform/deny-demo/main.tf
+3e4a2c8e8ccc585927bf13376e563a2a279422f05fb837a67407ef00ec312c1f  terraform/insecure-demo/main.tf
+2cec3d95327c07e1e202d884a114e4b93c2403c654da46cf13f24b10bf9af699  terraform/main.tf
+b93bffc2ef6b35ed1dfd4ccde6dc59105214154a507627f8044e0ccb057644c0  terraform/outputs.tf
+b5759599522d11b6af48c0dd36b82bfdf82074391f48493a5917282d1c2946b1  terraform/terraform.tfvars.example
+775b7a0b9cfcb650655e532e34853d6ce208bf9a7b2f878ae7b0e08e36e2daa4  terraform/variables.tf
+3de1099418846aa161b0a825c7d3493069dd448359b5a86974796dba6383a9aa  terraform/versions.tf
+eac87cbf9f52cf05746547236bdf716dd49eb8590fb3ab059714b7ebb854525f  vault/ansible-policy.hcl
+4f130ecdcd0fa544784db2c65895dc4e8bb653df62e0df9875d074df02075120  vault/config.hcl
+5c37e7ed668c2669f3c7cd232a3a071980a7a3ce81d162a169ee999ecceb6130  vault/docker-compose.yml
+d63be049ca0e561789f60f11fa398f84db8626c3f3068a727c7703e2f403b5da  vault/postgres-init.sql
+77ff53b711072351854e3030ffaebb8658451570cbe842588e3e6f55c490e613  vault/tf-policy.hcl

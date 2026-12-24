@@ -60,6 +60,10 @@ step_preflight() {
     require_port_free 8200
   fi
   lab_home_init
+  # Phase 2 added a postgres service to the prod profile, and compose refuses
+  # to start it without POSTGRES_PASSWORD. Generate it here so `make up` and
+  # `make bootstrap` keep working exactly as they did in Phase 1.
+  pg_env_init
   ok "docker, vault $(vault version | awk '{print $2}'), jq, curl present"
   ok "key material directory: $VAULT_LAB_HOME (mode 0700)"
 }

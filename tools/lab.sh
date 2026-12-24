@@ -4,6 +4,7 @@
 #
 #   ./tools/lab.sh checks      secret scan, commit hooks, static checks
 #   ./tools/lab.sh week1       Vault: deploy, configure, three checks
+#   ./tools/lab.sh week2       Terraform: AppRole login, one-hour database login
 #   ./tools/lab.sh all         everything above
 #
 # GitHub Actions runs it after every push. Each step is a make target or a
@@ -76,6 +77,15 @@ says() {    # says <name> <text> <command...>         must succeed and print <te
   pass "$name" "$*" "$text"
 }
 
+gate() {    # gate <passed> <failed>                  make verify-all, with the exact count
+  local want="$1 passed $2 failed 0 skipped" got
+  run verify-all make verify-all
+  got="$(grep -E '^ +[0-9]+ passed +[0-9]+ failed +[0-9]+ skipped' "$LOG" | tail -n 1 | tr -s ' ' || true)"
+  got="${got# }"
+  [[ "$got" == "$want" ]] || stop verify-all "expected '$want', got '${got:-no result}'"
+  pass verify-all "make verify-all" "$got"
+}
+
 # ── no secret may reach the saved outputs ─────────────────────────
 # Every secret value that is alive now, one per line. It goes from this
 # function into grep through a pipe, never into a file or an argument.
@@ -84,6 +94,7 @@ live_secrets() {
   printf '%s\n' "$VAULT_TOKEN"
   vault kv get -field=password secret/db/creds; printf '\n'
   vault kv get -field=private_key secret/ssh/deploy; printf '\n'
+  sed -n 's/^POSTGRES_PASSWORD=//p' vault/.env
 }
 
 no_leak() {   # compares every saved output with the live secret values
@@ -101,7 +112,10 @@ no_leak() {   # compares every saved output with the live secret values
 checks() {
   stage checks "Code checks"
   says secret-scan "no leaks found" make scan
+  step terraform-init make tf-init
+  step lock-files     git diff --exit-code --stat -- '*.terraform.lock.hcl'
   step commit-hooks   make hooks
+  step verify-static  make verify-static
 }
 
 week1() {
@@ -114,9 +128,27 @@ week1() {
   no_leak
 }
 
+week2() {
+  stage week2 "Week 2: Terraform logs in to Vault"
+  load_env
+  step configure-phase2 make configure2
+  step terraform-init   make tf-init
+  says deny-demo        "PASS" make tf-deny     # Terraform asks for Ansible's private key
+  says insecure-demo    "it is right there" make tf-insecure   # the usual way: password in the state file
+  step insecure-clean   make tf-insecure-clean
+  step terraform-plan   make tf-plan
+  step terraform-apply  make tf-apply
+  says state-file       "clean" make tf-state
+  says database-logins  "leftover database logins: 0" make tf-clean-leases
+  says verify-phase2    "PHASE 2 VERIFIED" make verify2
+  gate 49 0                        # the report counts 46 for its run of 22 August
+  no_leak
+}
+
 case "${1:-}" in
   checks) checks ;;
   week1) week1 ;;
-  all) checks; week1 ;;
+  week2) week2 ;;
+  all) checks; week1; week2 ;;
   *) sed -n '/^#   \.\/tools/s/^#   //p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

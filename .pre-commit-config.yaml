@@ -48,8 +48,12 @@ repos:
     rev: v1.108.1
     hooks:
       - id: terraform_fmt
-      # Enable in Phase 2, once `terraform init` has run:
-      # - id: terraform_validate
+      # Enabled in Phase 2. terraform_validate needs a provider cache, so run
+      # `make tf-init` once before your first commit or this hook fails with
+      # "Missing required provider".
+      - id: terraform_validate
+      # Static analysis for IaC. Install trivy first:
+      #   https://trivy.dev/latest/getting-started/installation/
       # - id: terraform_trivy
 
   # ── Gate 5: hard block on Vault key material, by filename ──────
@@ -59,4 +63,4 @@ repos:
         name: "BLOCK: Vault key material must never enter the repo"
         entry: "Refusing commit. This belongs in ~/.vault-lab/, not in git."
         language: fail
-        files: '(?x)( init\.json$ | (^|/)env\.sh$ | ^vault/(init|data|file|logs)/ | (^|/)role_id$ | (^|/)secret_id$ | \.role_id$ | \.secret_id$ | \.unseal$ | (^|/)\.vault-token$ | audit\.log$ )'
+        files: '(?x)( init\.json$ | (^|/)env\.sh$ | (^|/)\.env$ | ^vault/(init|data|file|logs)/ | (^|/)role_id$ | (^|/)secret_id$ | \.role_id$ | \.secret_id$ | \.unseal$ | (^|/)\.vault-token$ | audit\.log$ | terraform\.tfstate )'
