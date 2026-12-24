@@ -1,0 +1,15 @@
+# WSL2 + Windows: a CRLF checkout turns every .sh into `$'\r': command not found`
+* text=auto eol=lf
+
+*.sh    text eol=lf
+*.hcl   text eol=lf
+*.tf    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.cfg   text eol=lf
+*.ini   text eol=lf
+Makefile text eol=lf
+
+*.png   binary
+*.jpg   binary
+*.gpg   binary

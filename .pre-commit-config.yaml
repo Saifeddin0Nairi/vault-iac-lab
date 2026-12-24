@@ -1,0 +1,62 @@
+---
+# Install once:
+#   pip install --user pre-commit
+#   pre-commit install --hook-type pre-commit --hook-type pre-push
+#
+# Do not trust the revs below — pin the real current ones with:
+#   pre-commit autoupdate
+
+minimum_pre_commit_version: "3.5.0"
+fail_fast: false
+
+repos:
+  # ── Gate 1: secret scanning ────────────────────────────────────
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # ── Gate 2: generic hygiene ────────────────────────────────────
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: ["--maxkb=512"]
+      - id: check-yaml
+      - id: check-json
+      - id: check-executables-have-shebangs
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+
+  # ── Gate 3: shell correctness (the bootstrap scripts handle secrets) ──
+  - repo: https://github.com/koalaman/shellcheck-precommit
+    rev: v0.10.0
+    hooks:
+      - id: shellcheck
+        # -x makes shellcheck FOLLOW `source lib/common.sh` instead of
+        # emitting SC1091 for every script that sources it. Without this
+        # the hook fails on correct code, which teaches you to ignore the
+        # gate -- the worst possible outcome for a security control.
+        args: ["-x"]
+
+  # ── Gate 4: Terraform ──────────────────────────────────────────
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.108.1
+    hooks:
+      - id: terraform_fmt
+      # Enable in Phase 2, once `terraform init` has run:
+      # - id: terraform_validate
+      # - id: terraform_trivy
+
+  # ── Gate 5: hard block on Vault key material, by filename ──────
+  - repo: local
+    hooks:
+      - id: block-vault-artifacts
+        name: "BLOCK: Vault key material must never enter the repo"
+        entry: "Refusing commit. This belongs in ~/.vault-lab/, not in git."
+        language: fail
+        files: '(?x)( init\.json$ | (^|/)env\.sh$ | ^vault/(init|data|file|logs)/ | (^|/)role_id$ | (^|/)secret_id$ | \.role_id$ | \.secret_id$ | \.unseal$ | (^|/)\.vault-token$ | audit\.log$ )'

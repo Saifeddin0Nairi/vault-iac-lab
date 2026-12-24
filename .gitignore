@@ -1,0 +1,84 @@
+# ══════════════════════════════════════════════════════════════════
+# Vault key material — none of this may EVER be committed.
+# Belt: these patterns. Braces: the block-vault-artifacts pre-commit
+# hook, which fails the commit outright rather than silently ignoring.
+# ══════════════════════════════════════════════════════════════════
+init.json
+env.sh
+*.unseal
+unseal*
+.vault-token
+role_id
+secret_id
+*.role_id
+*.secret_id
+*role_id*
+*secret_id*
+vault/init/
+vault/data/
+vault/file/
+vault/logs/
+audit.log
+*.audit
+
+# ══════════════════════════════════════════════════════════════════
+# Terraform — tfstate stores Vault values in CLEARTEXT
+# ══════════════════════════════════════════════════════════════════
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+# .terraform.lock.hcl is intentionally NOT ignored — commit it.
+
+# ══════════════════════════════════════════════════════════════════
+# Ansible
+# ══════════════════════════════════════════════════════════════════
+*.retry
+ansible.log
+ansible/collections/
+ansible/inventory/hosts.local
+ansible/vault_pass.txt
+.vault_pass
+
+# ══════════════════════════════════════════════════════════════════
+# Keys & certificates
+# ══════════════════════════════════════════════════════════════════
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.jks
+id_rsa*
+id_ed25519*
+deploy_key*
+*.ppk
+
+# ══════════════════════════════════════════════════════════════════
+# Environment
+# ══════════════════════════════════════════════════════════════════
+.env
+.env.*
+!.env.example
+
+# ══════════════════════════════════════════════════════════════════
+# Editor / OS
+# ══════════════════════════════════════════════════════════════════
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

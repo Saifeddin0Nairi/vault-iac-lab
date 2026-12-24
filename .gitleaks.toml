@@ -1,0 +1,34 @@
+title = "vault-iac-lab"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id          = "vault-token"
+description = "HashiCorp Vault service/batch/recovery token"
+regex       = '''\bhv[sbr]\.[A-Za-z0-9_-]{20,}'''
+keywords    = ["hvs.", "hvb.", "hvr."]
+tags        = ["vault", "token"]
+
+[[rules]]
+id          = "vault-unseal-key"
+description = "Base64-encoded Shamir unseal or recovery key share"
+regex       = '''(?i)(unseal|recovery)[_ -]?key[^\n]{0,24}[:=]\s*['"]?[A-Za-z0-9+/]{43}=?'''
+keywords    = ["unseal_key", "unseal key", "recovery_key"]
+tags        = ["vault", "shamir"]
+
+[[rules]]
+id          = "vault-approle-secret-id"
+description = "AppRole SecretID (UUID) bound to a secret_id key"
+regex       = '''(?i)secret[_-]?id["'\s]*[:=]["'\s]*['"]?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'''
+keywords    = ["secret_id", "secret-id"]
+tags        = ["vault", "approle"]
+
+# docs/ is deliberately NOT allowlisted. If a phase write-up trips gitleaks,
+# that is the control working — redact the value, do not widen the allowlist.
+[allowlist]
+description = "Config and template files only"
+paths = [
+  '''\.gitleaks\.toml$''',
+  '''\.env\.example$''',
+]
