@@ -138,6 +138,19 @@ make incident          # the audit log, asked all eight incident questions
 make recover-root      # the generate-root ceremony, printed. Findable at 3am.
 ```
 
+### The live demo
+
+`tools/demo.sh` goes through the whole pipeline in ten steps, in the order of
+the report. Enter runs the next command, and each step ends on the lines that
+matter. Three of the ten are refused, or fail, on purpose.
+
+```bash
+./tools/demo.sh start   # after a restart: open Vault, log in, check everything
+./tools/demo.sh ready   # only the check
+./tools/demo.sh list    # the ten steps, with the figures of the report
+./tools/demo.sh         # the demo
+```
+
 ## On GitHub: the whole lab, on every push
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) starts from an empty
