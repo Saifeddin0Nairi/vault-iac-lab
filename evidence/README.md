@@ -54,7 +54,7 @@ The commands are those of [`tools/lab.sh`](../tools/lab.sh), in the same order.
 
 ## Week 1: Vault, policies and AppRole
 
-Version: tag `phase1-working`
+Version: [`phase1-working`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/be373255fc52e52fca2742c400fee2a9a64b39d0)
 
 | | Command | What it shows | Result | Output |
 |---|---|---|---|---|
@@ -67,7 +67,7 @@ Version: tag `phase1-working`
 
 ## Week 2: Terraform logs in to Vault
 
-Version: tag `phase2-rev3`
+Version: [`phase2-rev3`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/10797d06ce09708b32de431904370ab0bc95e30c)
 
 | | Command | What it shows | Result | Output |
 |---|---|---|---|---|
@@ -90,7 +90,7 @@ Version: tag `phase2-rev3`
 
 ## Week 3: Ansible reads the sudo password from Vault
 
-Version: tag `phase3-verified`
+Version: [`phase3-verified`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/35c2d1d1bb9906335543abbac0b8bddf17bbd5ea)
 
 | | Command | What it shows | Result | Output |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ Version: tag `phase3-verified`
 
 ## Week 4.1: a new sudo password, the same code
 
-Version: tag `phase4.1-verified`
+Version: [`phase4.1-verified`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/622f392208606bc7c837892aecec5292b011b6be)
 
 | | Command | What it shows | Result | Output |
 |---|---|---|---|---|
@@ -124,7 +124,7 @@ Version: tag `phase4.1-verified`
 
 ## Week 4.2: a new SSH key, and a server left behind
 
-Version: tag `phase4.2-verified`
+Version: [`phase4.2-verified`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/c9caa7f84e4c2385a8dcf695df666b8ccd42147a)
 
 | | Command | What it shows | Result | Output |
 |---|---|---|---|---|
@@ -142,7 +142,7 @@ Version: tag `phase4.2-verified`
 
 ## Week 4.3: a named operator, and no more root token
 
-Version: tag `phase4.3-verified`
+Version: [`phase4.3-verified`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/9e4b775ef1775e7805d5b8da98661af544c25881)
 
 | | Command | What it shows | Result | Output |
 |---|---|---|---|---|

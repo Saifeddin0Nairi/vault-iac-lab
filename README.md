@@ -179,14 +179,16 @@ The same script runs on a laptop:
 ./tools/lab.sh all         # every week, in order, stops at the first failure
 ```
 
-| Tag | What it adds | `make verify-all` |
+Each link opens the code as it was after that stage:
+
+| Version | What it adds | `make verify-all` |
 |---|---|---|
-| `phase1-working` | Week 1: Vault, access policies, AppRole | not written yet: `make verify`, 3 checks |
-| `phase2-rev3` | Week 2: Terraform, one-hour database logins | 49 passed |
-| `phase3-verified` | Week 3: Ansible, SSH key and sudo password at run time | 58 passed |
-| `phase4.1-verified` | Week 4: a new sudo password, the same code | 59 passed |
-| `phase4.2-verified` | Week 4: a new SSH key, the window, a host left behind | 59 passed |
-| `phase4.3-verified` | Week 4: a named operator, the root token revoked | 60 passed |
+| [`phase1-working`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/be373255fc52e52fca2742c400fee2a9a64b39d0) | Week 1: Vault, access policies, AppRole | not written yet: `make verify`, 3 checks |
+| [`phase2-rev3`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/10797d06ce09708b32de431904370ab0bc95e30c) | Week 2: Terraform, one-hour database logins | 49 passed |
+| [`phase3-verified`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/35c2d1d1bb9906335543abbac0b8bddf17bbd5ea) | Week 3: Ansible, SSH key and sudo password at run time | 58 passed |
+| [`phase4.1-verified`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/622f392208606bc7c837892aecec5292b011b6be) | Week 4: a new sudo password, the same code | 59 passed |
+| [`phase4.2-verified`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/c9caa7f84e4c2385a8dcf695df666b8ccd42147a) | Week 4: a new SSH key, the window, a host left behind | 59 passed |
+| [`phase4.3-verified`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/9e4b775ef1775e7805d5b8da98661af544c25881) | Week 4: a named operator, the root token revoked | 60 passed |
 
 ### Bonus: GitHub logs in to Vault, no stored secret
 
