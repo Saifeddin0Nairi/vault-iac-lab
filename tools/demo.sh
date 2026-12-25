@@ -18,6 +18,8 @@
 set -uo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+# Where tools/install-tools.sh puts vault, terraform and gitleaks. Not every shell looks there.
+[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || export PATH="$HOME/.local/bin:$PATH"
 ENV_FILE="$HOME/.vault-lab/env.sh"
 WIDTH=$(( $(tput cols 2>/dev/null || echo 120) - 1 ))
 OUT="$(mktemp)"
