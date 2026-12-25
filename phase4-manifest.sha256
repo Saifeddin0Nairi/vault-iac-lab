@@ -119,6 +119,9 @@
 #   four checklists say that they describe the first installation, in August.
 # Amended by hand on 2026-12-24, after the rebuild:
 #   scripts/operator-env.sh returns the real status: a failed login is no longer a success.
+# Amended by hand on 2026-12-25, after the rebuild:
+#   docs/threat-model.md row 41: Vault locks the operator login for 15 minutes after five wrong passwords.
+#   scripts/operator-env.sh says so when a login is refused.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
 056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
@@ -137,7 +140,7 @@ a89abb98cb86238f487a89e0f6a2c1d313d39725f212334da88cc0c570da3fb5  ansible/playbo
 1fd13bdbecde581f0636ccd2c9e93d9371382c07050718ae24bd75dd6222bf81  docs/phase1-vault-approle.md
 987ec529c5bffbd1baa149fcb1ce7347ba25406ba3f0541ef1347606de0b964b  docs/phase2-terraform-vault.md
 9bb90aeac74ec4efb36c1fd5ba2fb9bb8565a6991e0ad2fc12e329dfd91d1e68  docs/phase3-ansible-vault.md
-5b132a4bf8d204d715fa62810b0bb021e3b16d1359021b3307a28bfd6c1b0200  docs/threat-model.md
+f9cbedc88a527b0207debd31fd51f5deee5f37683681c071644ace41a196e8d7  docs/threat-model.md
 089a4585e1e9a7e6d6812f35a57d83099d54784154577cc8ec0f555c255df9d0  scripts/00-install-prereqs.sh
 dd49b73b18705c8263dc710f2e33c8b2f67eb24e0ad2e38cd55c00ebbe5183a1  scripts/ansible-approle-env.sh
 cba54b9c94d2889d256e0f171180ca4ebdc1cae365049faa929f2d16cd7f15b3  scripts/bootstrap.sh
@@ -169,5 +172,5 @@ d63be049ca0e561789f60f11fa398f84db8626c3f3068a727c7703e2f403b5da  vault/postgres
 1a4853b4902336c08d0fa2f3f6b6247345b0660654fbdf146fdd4fa967ef0197  scripts/strand-demo.sh
 f0f6cf555f7b6ab4668a749e1d192bd08c099e8cb5fc3d81e727aa1612532057  vault/operator-policy.hcl
 1d2a3b7a69ef6a9cf2392f5dfe19df81d147ac7f860f7556e28b532473610324  scripts/configure-operator.sh
-3f38a2288cf84e7a31329c586c498a2620f0c06a70b38a66769efcd95c50edf9  scripts/operator-env.sh
+e7a7eb62800ed671fb31c08cfeadd9c4c86f1463cedb994174f85d657c647def  scripts/operator-env.sh
 52233a39efb7270b65648d770b76fe943b621e0ff00393774567d60f1cca14e2  scripts/incident-response.sh

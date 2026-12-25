@@ -122,6 +122,8 @@ operator_env() {
     token=""
     warn "if this says 'invalid username or password', the identity may not exist yet:"
     warn "    ./scripts/configure-operator.sh      # needs the root token"
+    warn "if it says 'permission denied', Vault has locked this login after five wrong"
+    warn "passwords. Wait 15 minutes, then try again."
     return 1
   fi
   pw=""

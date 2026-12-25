@@ -186,7 +186,10 @@ start() {
   for try in 1 2 3; do   # a mistyped password is no reason to start again
     # shellcheck source=/dev/null
     ( source ./scripts/operator-env.sh ) && break    # asks for the operator's password
-    (( try < 3 )) || return 1
+    (( try < 3 )) && continue
+    wrong "three logins refused. After five wrong passwords Vault locks this login for 15 minutes"
+    printf '      check Caps Lock and the keyboard layout before you start again\n'
+    return 1
   done
   # shellcheck source=/dev/null
   source "$ENV_FILE"
