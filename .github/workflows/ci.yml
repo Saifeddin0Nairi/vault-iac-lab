@@ -1,5 +1,5 @@
-# Trusted Secrets Pipeline: one job for the lab, like devSecOps-Vault, and a
-# second one for the bonus.
+# Trusted Secrets Pipeline: one job for the lab, like devSecOps-Vault, and one
+# more for each bonus.
 # Every action is pinned to a full commit SHA; the comment gives the version.
 name: CI
 
@@ -149,5 +149,48 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: evidence-oidc
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: ignore
+
+  # Bonus. The lab above stores one SSH key in Vault and rotates it. Here every
+  # run makes its own key, Vault signs it for five minutes, and a second server
+  # trusts only that signature.
+  ssh-cert:
+    name: "Bonus: SSH certificates signed by Vault"
+    needs: lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EVIDENCE_DIR: /tmp/evidence
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned tools
+        run: |
+          ./tools/install-tools.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: "Week 1: Vault, access policies and AppRole"
+        run: ./tools/lab.sh week1
+
+      - name: Vault signs a key for each run, then five refusals
+        run: ./tools/lab.sh ssh-cert
+
+      - name: Scan the evidence for secrets
+        id: evidence
+        if: always()
+        run: |
+          if [ ! -d "$EVIDENCE_DIR" ]; then echo "no evidence was produced"; exit 0; fi
+          gitleaks dir "$EVIDENCE_DIR" --config .gitleaks.toml --redact --no-banner --verbose
+
+      - name: Upload the evidence
+        if: always() && steps.evidence.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-ssh-cert
           path: ${{ env.EVIDENCE_DIR }}
           if-no-files-found: ignore

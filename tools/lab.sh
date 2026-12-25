@@ -13,6 +13,8 @@
 #
 #   ./tools/lab.sh oidc        bonus, after week1: GitHub Actions logs in with
 #                              its own identity (only works in a GitHub job)
+#   ./tools/lab.sh ssh-cert    bonus, after week1: Vault signs SSH keys, and a
+#                              server trusts the signature
 #
 # GitHub Actions runs it after every push. Each step is a make target or a
 # script of this repository. This file adds three things only: the order,
@@ -255,6 +257,20 @@ oidc() {
   no_leak
 }
 
+ssh-cert() {
+  stage ssh-cert "Bonus: SSH certificates signed by Vault"
+  load_env
+  step ansible-deps    make ansible-deps
+  step cert-ca         make cert-ca
+  step cert-ca-again   make cert-ca          # nothing may change the second time
+  step cert-server     make cert-server
+  says cert-run        "Vault token : revoked" make cert-run
+  says cert-run-again  "Vault token : revoked" make cert-run    # another key, the same code
+  says cert-check      "SSH CERTIFICATES VERIFIED" make cert-check
+  unchanged
+  no_leak
+}
+
 operator_login() {
   step operator-login bash -c 'source ./scripts/operator-env.sh'
   load_env
@@ -269,6 +285,7 @@ case "${1:-}" in
   week4.2) week4.2 ;;
   week4.3) week4.3 ;;
   oidc) oidc ;;
+  ssh-cert) ssh-cert ;;
   all) checks; week1; week2; week3; week4.1; week4.2; week4.3 ;;
   *) sed -n '/^#   \.\/tools/s/^#   //p' "${BASH_SOURCE[0]}"; exit 1 ;;
 esac

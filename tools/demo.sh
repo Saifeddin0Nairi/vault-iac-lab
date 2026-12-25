@@ -8,6 +8,7 @@
 #   ./tools/demo.sh           the demo. Enter runs the next command.
 #   ./tools/demo.sh 6         the same, from step 6
 #   ./tools/demo.sh list      the steps, with the figures of the report
+#   ./tools/demo.sh bonus     after the ten steps: an SSH key for five minutes
 #
 # Every command is a make target of this repository, or a plain git or
 # docker command. Nothing is prepared only for the demo, and nothing needs
@@ -21,6 +22,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 # Where tools/install-tools.sh puts vault, terraform and gitleaks. Not every shell looks there.
 [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || export PATH="$HOME/.local/bin:$PATH"
 ENV_FILE="$HOME/.vault-lab/env.sh"
+CERT_HOST=vault-lab-cert-target   # the second server: "bonus" switches it on, and off again
 WIDTH=$(( $(tput cols 2>/dev/null || echo 120) - 1 ))
 OUT="$(mktemp)"
 NOTE=""                       # the file of step 9, while it exists
@@ -89,7 +91,7 @@ step1() {
   key '^(Seal Type|Sealed|Total Shares|Threshold|Version|Storage Type)'
   worked "Vault is open. After a restart it takes three of the five key shares" '^Sealed +false'
   run docker ps --format 'table {{.Names}}\t{{.Image}}\t{{.Ports}}'
-  local rows; rows="$(plain | grep '^vault')"
+  local rows; rows="$(plain | grep '^vault' | grep -v "^$CERT_HOST ")"   # without the server of the bonus
   if [[ "$(grep -c ' 127\.0\.0\.1:' <<< "$rows")" == 3 && "$rows" != *0.0.0.0* && "$rows" != *"[::]"* ]]; then
     good "three containers, reachable from this machine only (127.0.0.1)"
   else missing "three containers, reachable from this machine only"; fi
@@ -177,6 +179,25 @@ step10() {
   worked "every phase verified again, the refusals included" 'EVERYTHING VERIFIED'
 }
 
+# ── after the ten steps ───────────────────────────────────────────
+bonus() {
+  local was; was="$(docker inspect -f '{{.State.Running}}' "$CERT_HOST" 2>/dev/null)"
+  printf '\n\n%s' "$CYAN"; rule
+  printf '  Bonus   An SSH key that lives for five minutes\n'
+  rule; printf '%s  Not in the report: docs/bonus-ssh-certificates.md%s\n' "$OFF$DIM" "$OFF"
+  run make cert-server
+  key 'keys stored for users|trusted signer'
+  worked "a second server. It stores no user key, and it trusts one signer: Vault" 'keys stored for users : 0'
+  run make cert-run
+  key '"(user|valid|number|stored keys|last login|private key) +:' 7
+  worked "a new key for this run. Vault signed it, and the server knows only Vault" 'private key : gone'
+  run make cert-check
+  key '^  PASS' 8
+  worked "eight checks, and five of them had to be refused" 'SSH CERTIFICATES VERIFIED'
+  [[ "$was" == true ]] || docker stop "$CERT_HOST" >/dev/null 2>&1   # the ten steps show the three containers of the report
+  printf '\n'
+}
+
 # ── before the demo ───────────────────────────────────────────────
 server_ok() {   # the server holds Vault's current password, and sudo asks for it
   local state; state="$(./scripts/strand-demo.sh --status 2>&1)"
@@ -235,6 +256,7 @@ main() {
   case "${1:-}" in
     start) start; return ;;
     ready) ready; return ;;
+    bonus) bonus; return ;;
   esac
   local first="${1:-1}" i
   if ! [[ "$first" =~ ^[0-9]+$ ]] || (( first < 1 || first > ${#STEPS[@]} )); then

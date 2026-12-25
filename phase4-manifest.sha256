@@ -128,14 +128,18 @@
 #   README.md gained the bonus: GitHub Actions logs in to Vault.
 # Amended by hand on 2026-12-25, after the rebuild:
 #   README.md links every week to its code.
+# Amended by hand on 2026-12-25, after the rebuild:
+#   Makefile gained the bonus targets, cert-ca to cert-down. No other target changed.
+# Amended by hand on 2026-12-25, after the rebuild:
+#   README.md gained the second bonus, and scripts/teardown.sh removes its server.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
 056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
 788634d61ad00b0bdc6605f03d8775246c4a8966e7e65994e7cd7ed7b9774e2d  .gitleaks.toml
 87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
 e6eb8c7a5fca13240b9ede69244e830390ecbc0f46c0a3803fde24c18469586c  .pre-commit-config.yaml
-e878bb946fb4f4e604ff472545b1b29edcff3c5ec538e859ee560620543063de  Makefile
-bd4945c0e0770044863310c1f1dc1e0fc455e1b02a62ad635dd61b8b073b63fc  README.md
+978b059108a0f61754ebc8b69c92e3233ccb584a65138fdbb84adf97a82dd8f4  Makefile
+fb532c896fcd24b83aa8dc6f1def33e50ee9d70b32389183cf51463c50d9cea5  README.md
 f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
 433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
 6f0b6581952990d6a786529d81beb809580d570188769a1837960cd3fa3d33de  ansible/playbook.yml
@@ -154,7 +158,7 @@ d0e8c0e5112b7a6497092b8fc18e3a2fe29b5c294f32ea4ef05ccefed6c56c19  scripts/config
 f5a645fd97c9124fe465e8eebc9fe6d342efcc0ff2edef46cb0d5362ab8bb2a6  scripts/configure-phase3.sh
 ddb78783a11ed5cf0237d8ad1201f61ab501361feada175b6bf40a965a018d43  scripts/configure.sh
 ac12ea0ca90a41b2b12d5f1eab133472ca5a68447e36207414973af4c6d8461b  scripts/lib/common.sh
-ec21a5a95cb1f2d2f140b6ea4edbbcb70f9a9fddf1d57cd02b3a896800051221  scripts/teardown.sh
+a101b6acd2e7c77adff13e4433748036b692a3d5e8896c9e5e6a605bbfa13430  scripts/teardown.sh
 15ba3e443c32e427f8da8b3c57175d13826681d0ab414070b81a51ecceba79d0  scripts/tf-approle-env.sh
 73cf9e76df6dfb937fe95a6f50a0f97828a0fa2e3407bb122f41878fe4c6ab0f  scripts/verify-all.sh
 23c538554f151025dedda87ba0945e3259bcb062a4f650a219ac647ae42d376d  scripts/verify-phase1.sh

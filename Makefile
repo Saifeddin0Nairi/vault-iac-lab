@@ -10,7 +10,8 @@ SHELL := /usr/bin/env bash
         rotate-keys rotate-keys-plan close-window close-window-yes \
         strand-demo strand-recover strand-status \
         configure-operator operator-probe operator-audit-probe revoke-root revoke-root-yes \
-        recover-root incident tf-plan-check
+        recover-root incident tf-plan-check \
+        cert-ca cert-server cert-run cert-check cert-down
 
 help:  ## Show this help
 	@grep -E '^[a-zA-Z0-9_/.-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -280,6 +281,26 @@ incident:  ## The audit log, asked all eight incident questions at once.
 	@echo "    ./scripts/incident-response.sh reads secret/data/ansible/become"
 	@echo "    ./scripts/incident-response.sh kv-version-probe"
 
+
+# ══ Bonus: SSH certificates ═══════════════════════════════════════
+#
+# After the weeks, and beside them: another path in Vault, another identity,
+# another server. docs/bonus-ssh-certificates.md explains it.
+
+cert-ca:  ## Bonus: Vault signs SSH keys from now on. NEEDS THE ROOT TOKEN, once.
+	./scripts/configure-ssh-ca.sh
+
+cert-server:  ## Bonus: a second server. It stores no user key and trusts Vault's signature
+	./scripts/cert-server.sh
+
+cert-run:  ## Bonus: Ansible logs in with a new key that Vault signs for five minutes
+	./scripts/cert-run.sh
+
+cert-check:  ## Bonus: eight checks. Five of them MUST be refused
+	./scripts/verify-ssh-ca.sh
+
+cert-down:  ## Bonus: remove the second server
+	./scripts/cert-server.sh --down
 
 # ══ The gate ══════════════════════════════════════════════════════
 

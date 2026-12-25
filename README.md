@@ -149,6 +149,7 @@ matter. Three of the ten are refused, or fail, on purpose.
 ./tools/demo.sh ready   # only the check
 ./tools/demo.sh list    # the ten steps, with the figures of the report
 ./tools/demo.sh         # the demo
+./tools/demo.sh bonus   # one step more: an SSH key that lives for five minutes
 ```
 
 ## On GitHub: the whole lab, on every push
@@ -197,6 +198,21 @@ token for that job, and Vault accepts it for one repository and one branch. The
 job gets Terraform's policy for ten minutes and no other right, and nothing has
 to be stored in the settings of the repository. Six checks prove it, and four of
 them must fail: [`docs/bonus-github-oidc.md`](docs/bonus-github-oidc.md).
+
+### Bonus: SSH keys that Vault signs for five minutes
+
+The four weeks store one SSH key in Vault and rotate it. Here no user key is
+stored: every Ansible run makes its own, Vault signs it for five minutes, and a
+second server trusts only that signature. Eight checks prove it, and five of
+them must be refused. A third job runs them on every push:
+[`docs/bonus-ssh-certificates.md`](docs/bonus-ssh-certificates.md).
+
+```bash
+make cert-ca           # once, with the root token: Vault gets a signing key
+make cert-server       # the second server
+make cert-run          # one run with its own signed key
+make cert-check        # the eight checks
+```
 
 ## Evidence
 
@@ -254,7 +270,8 @@ reasoned about and **never exercised**, and enumerating consumers with
 the data path. Nothing in this project closes the keypair's own window, because
 the measurement that would justify destroying it — *no host anywhere still
 trusts the old public key* — is a claim about a fleet this lab does not have.
-Left open deliberately rather than closed unmeasured. *Row 36.*
+Left open deliberately rather than closed unmeasured. *Row 36.* The second bonus
+is the way out: a key that ends by itself needs no such measurement.
 
 **7. The audit log is deletable by anyone in the `docker` group.** Every
 investigative claim in §9 rests on `/vault/logs/audit.log` in the `vault-logs`

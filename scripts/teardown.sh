@@ -38,6 +38,12 @@ read -r confirm < /dev/tty
 compose down -v || true
 ok "containers and volumes removed (vault + postgres)"
 
+# The second server of the bonus (make cert-server) needs no credential to go.
+if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -x 'vault-lab-cert-target' >/dev/null; then
+  docker rm -f -v vault-lab-cert-target >/dev/null
+  ok "container removed (vault-lab-cert-target)"
+fi
+
 if [[ -f "$PG_ENV_FILE" ]]; then
   shred -u "$PG_ENV_FILE" 2>/dev/null || rm -f "$PG_ENV_FILE"
   ok "shredded $PG_ENV_FILE"

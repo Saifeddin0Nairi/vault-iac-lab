@@ -1,0 +1,149 @@
+# ══════════════════════════════════════════════════════════════════
+# ansible/playbooks/ssh-cert.yml — bonus: log in with a signed key.
+#
+#   make cert-run        (scripts/cert-run.sh sets the environment)
+#
+# playbook.yml fetches a stored private key from Vault. This one fetches
+# nothing: it makes a new key pair, and Vault signs the public half for five
+# minutes. When the run is over there is no key left to rotate.
+# ══════════════════════════════════════════════════════════════════
+
+- name: "Bonus · PLAY 1 — a new key, and Vault's signature"
+  hosts: controller
+  gather_facts: false
+
+  vars:
+    vault_addr: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ADDR') }}"
+
+  tasks:
+    - name: Authenticate to Vault — the one AppRole login of this run
+      community.hashi_vault.vault_login:
+        url: "{{ vault_addr }}"
+        auth_method: approle
+        role_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ROLE_ID') }}"
+        secret_id: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_SECRET_ID') }}"
+      register: vault_auth
+      no_log: true
+
+    # A pipe, no file: the private half exists only in the memory of the
+    # ssh-agent, which drops it after five minutes.
+    - name: Make a key pair inside the ssh-agent
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
+          | ssh-add -q -t 300 -
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Read the public half from the agent
+      ansible.builtin.command:
+        argv: [ssh-add, -L]
+      register: agent
+      changed_when: false
+
+    - name: Vault signs it, for one user and five minutes
+      community.hashi_vault.vault_write:
+        url: "{{ vault_addr }}"
+        auth_method: token
+        token: "{{ vault_auth.login.auth.client_token }}"
+        path: ssh-ca/sign/deploy
+        data:
+          public_key: "{{ agent.stdout | trim }}"
+          valid_principals: deploy
+      register: signed
+
+    # The signature is as public as the key it belongs to. Without the private
+    # half in the agent it opens nothing.
+    - name: Keep the signature where ssh can find it
+      ansible.builtin.copy:
+        content: "{{ signed.data.data.signed_key | trim }}\n"
+        dest: "{{ lookup('ansible.builtin.env', 'CERT_FILE') }}"
+        mode: "0600"
+
+    - name: Read what Vault signed
+      ansible.builtin.command:
+        argv: [ssh-keygen, -L, -f, "{{ lookup('ansible.builtin.env', 'CERT_FILE') }}"]
+      register: cert
+      changed_when: false
+
+    - name: What Vault signed
+      vars:
+        text: "{{ cert.stdout | regex_replace('\\s+', ' ') }}"
+      ansible.builtin.set_fact:
+        signature:
+          user: "{{ text | regex_search('Principals: (\\S+)', '\\1') | first }}"
+          valid: "{{ text | regex_search('Valid: (from \\S+ to \\S+)', '\\1') | first }}"
+          number: "{{ text | regex_search('Serial: (\\d+)', '\\1') | first }}"
+          signer: "{{ text | regex_search('Signing CA: \\S+ (\\S+)', '\\1') | first }}"
+          rights: "{{ text | regex_search('Extensions: (.+)$', '\\1') | first }}"
+
+    - name: Show it
+      ansible.builtin.debug:
+        msg:
+          - "user       : {{ signature.user }}"
+          - "valid      : {{ signature.valid }}"
+          - "number     : {{ signature.number }}"
+          - "signed by  : {{ signature.signer }}"
+          - "rights     : {{ 'commands only, no terminal, no forwarding' if signature.rights == '(none)' else signature.rights }}"
+
+- name: "Bonus · PLAY 2 — the server lets the signature in"
+  hosts: cert_targets
+  gather_facts: false
+
+  vars:
+    # "common": for the commands (ssh) and for the files (sftp).
+    ansible_ssh_common_args: "-o CertificateFile={{ lookup('ansible.builtin.env', 'CERT_FILE') }}"
+
+  tasks:
+    - name: Write a file on the server, as proof of the run
+      ansible.builtin.copy:
+        dest: "/config/signed-by-vault.txt"
+        mode: "0644"
+        content: |
+          Written by ansible/playbooks/ssh-cert.yml.
+          Signature number: {{ hostvars['localhost'].signature.number }}
+
+    - name: Ask the server who logged in, and which keys it stores
+      ansible.builtin.shell:
+        cmd: |
+          echo "user        : $(id -un) on $(hostname)"
+          echo "stored keys : $(wc -l < /config/.ssh/authorized_keys)"
+          echo "last login  : $(grep 'Accepted publickey' /config/logs/openssh/current | tail -n 1 | grep -o '(serial.*')"
+      register: server
+      changed_when: false
+
+    - name: What the server says
+      ansible.builtin.debug:
+        msg: "{{ server.stdout_lines }}"
+
+    - name: The server must have seen the signature of this run
+      ansible.builtin.assert:
+        that: "'(serial ' ~ hostvars['localhost'].signature.number ~ ')' in server.stdout"
+        success_msg: "the number in the server's log is the number Vault gave"
+        fail_msg: "the server logged another signature. Was a connection of an older run still open?"
+
+- name: "Bonus · PLAY 3 — leave nothing behind"
+  hosts: controller
+  gather_facts: false
+
+  tasks:
+    - name: Give the Vault token back
+      community.hashi_vault.vault_write:
+        url: "{{ lookup('ansible.builtin.env', 'VAULT_LAB_ADDR') }}"
+        auth_method: token
+        token: "{{ vault_auth.login.auth.client_token }}"
+        path: auth/token/revoke-self
+      no_log: true
+
+    - name: Drop the key from the agent
+      ansible.builtin.command:
+        argv: [ssh-add, -q, -D]
+      changed_when: true
+
+    - name: What is left of this run
+      ansible.builtin.debug:
+        msg:
+          - "Vault token : revoked"
+          - "private key : gone from the agent. It was never in a file"
+          - "signature   : ends by itself after 5 minutes"
