@@ -1,0 +1,57 @@
+$ make tf-init
+terraform -chdir=terraform init -upgrade
+Initializing the backend...
+
+Initializing provider plugins...
+- Finding cyrilgdn/postgresql versions matching "1.27.0"...
+- Finding kreuzwerker/docker versions matching "3.9.0"...
+- Finding hashicorp/vault versions matching "5.11.0"...
+- Using previously-installed cyrilgdn/postgresql v1.27.0
+- Using previously-installed kreuzwerker/docker v3.9.0
+- Using previously-installed hashicorp/vault v5.11.0
+
+
+Terraform has been successfully initialized!
+
+You may now begin working with Terraform. Try running "terraform plan" to see
+any changes that are required for your infrastructure. All Terraform commands
+should now work.
+
+If you ever set or change modules or backend configuration for Terraform,
+rerun this command to reinitialize your working directory. If you forget, other
+commands will detect it and remind you to do so if necessary.
+terraform -chdir=terraform/insecure-demo init -upgrade
+Initializing the backend...
+
+Initializing provider plugins...
+- terraform.io/builtin/terraform is built in to Terraform
+- Finding hashicorp/vault versions matching "5.11.0"...
+- Using previously-installed hashicorp/vault v5.11.0
+
+
+Terraform has been successfully initialized!
+
+You may now begin working with Terraform. Try running "terraform plan" to see
+any changes that are required for your infrastructure. All Terraform commands
+should now work.
+
+If you ever set or change modules or backend configuration for Terraform,
+rerun this command to reinitialize your working directory. If you forget, other
+commands will detect it and remind you to do so if necessary.
+terraform -chdir=terraform/deny-demo init -upgrade
+Initializing the backend...
+
+Initializing provider plugins...
+- Finding hashicorp/vault versions matching "5.11.0"...
+- Using previously-installed hashicorp/vault v5.11.0
+
+
+Terraform has been successfully initialized!
+
+You may now begin working with Terraform. Try running "terraform plan" to see
+any changes that are required for your infrastructure. All Terraform commands
+should now work.
+
+If you ever set or change modules or backend configuration for Terraform,
+rerun this command to reinitialize your working directory. If you forget, other
+commands will detect it and remind you to do so if necessary.

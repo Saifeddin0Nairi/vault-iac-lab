@@ -1,0 +1,56 @@
+$ make rotate-keys-plan
+./scripts/rotate-and-verify.sh --keys --dry-run
+────────────────────────────────────────────────────────────
+  Phase 4.2 — rotate the SSH keypair — DRY RUN
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+
+────────────────────────────────────────────────────────────
+  CHECK 0 — preflight  (key rotation)
+────────────────────────────────────────────────────────────
+  PASS  Vault reachable and unsealed at http://127.0.0.1:8200
+  PASS  token accepted  policies=[default,operator-policy]
+  PASS  all three KV paths exist  (ssh/deploy v3, ssh/deploy-pub v3, db/creds v3)
+  PASS  secret/ssh/deploy-pub already matches secret/ssh/deploy  (SHA256:fEFL3/Ucjj2igCcw+frhcd3gQBVOBVUJRPBokbZypBM)
+  PASS  target vault-lab-ssh-target running, id f4cc6bb871b8, started 2026-12-24T23:57:40.794924428Z
+  PASS  terraform/ is initialised
+  PASS  working tree clean — the zero-touch proof has a baseline
+  PASS  the running container already holds the CURRENT public key — a known-good start
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — BEFORE
+────────────────────────────────────────────────────────────
+    secret/ssh/deploy     fingerprint            SHA256:fEFL3/Ucjj2igCcw+frhcd3gQBVOBVUJRPBokbZypBM
+    secret/ssh/deploy-pub fingerprint            SHA256:fEFL3/Ucjj2igCcw+frhcd3gQBVOBVUJRPBokbZypBM
+    container PUBLIC_KEY  fingerprint            SHA256:fEFL3/Ucjj2igCcw+frhcd3gQBVOBVUJRPBokbZypBM
+    stamp deploy_public_key fingerprint          SHA256:fEFL3/Ucjj2igCcw+frhcd3gQBVOBVUJRPBokbZypBM
+    secret/ssh/deploy     version                3
+    secret/ssh/deploy-pub version                3
+    secret/db/creds       version                3
+    container id                                 f4cc6bb871b8
+  PASS  snapshot taken. Every value above is public by design.
+
+────────────────────────────────────────────────────────────
+  DRY RUN — what this would do, in order
+────────────────────────────────────────────────────────────
+    1  ./scripts/configure.sh --rotate
+         NEW secret/ssh/deploy v4 AND NEW secret/db/creds v4. One call, both.
+    2  ./scripts/configure-phase2.sh
+         rewrites secret/ssh/deploy-pub from the new private key.
+    3  make tf-plan  then  make tf-apply
+         REPLACES vault-lab-ssh-target. env is ForceNew.
+    4  make tf-clean-leases
+         two walks, two leaked 1h database logins.
+    5  ssh-keygen -R "[127.0.0.1]:2222" -f /home/saif/.vault-lab/known_hosts
+         ONLY if the container id actually changed.
+    6  one ansible-playbook run
+         python3, the become password, sudoers, the stamp — all of it.
+
+    NOT done here: closing the rotation window. That is
+    ./scripts/rotate-and-verify.sh --close-window, on purpose and on a
+    different day. See docs/phase4-rotation.md section 5.
+
+────────────────────────────────────────────────────────────
+  DRY RUN — nothing was changed
+────────────────────────────────────────────────────────────

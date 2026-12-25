@@ -1,0 +1,52 @@
+$ git commit -m add my notes
+Detect hardcoded secrets..................................................Failed
+- hook id: gitleaks
+- exit code: 1
+
+○
+    │╲
+    │ ○
+    ○ ░
+    ░    gitleaks
+
+Finding:     vault_token = "REDACTED
+Secret:      REDACTED
+RuleID:      vault-token
+Entropy:     5.588367
+Tags:        [vault token]
+File:        notes.txt
+Line:        1
+Fingerprint: notes.txt:vault-token:1
+
+Finding:     vault_token = "REDACTED"
+Secret:      REDACTED
+RuleID:      vault-service-token
+Entropy:     5.588367
+File:        notes.txt
+Line:        1
+Fingerprint: notes.txt:vault-service-token:1
+
+1:01AM INF 0 commits scanned.
+1:01AM INF scanned ~117 bytes (117 bytes) in 20.7ms
+1:01AM WRN leaks found: 2
+
+detect private key........................................................Passed
+check for merge conflicts.................................................Passed
+check for added large files...............................................Passed
+check yaml............................................(no files to check)Skipped
+check json............................................(no files to check)Skipped
+check that executables have shebangs..................(no files to check)Skipped
+fix end of files..........................................................Passed
+trim trailing whitespace..................................................Passed
+mixed line ending.........................................................Passed
+ShellCheck v0.10.0....................................(no files to check)Skipped
+Terraform fmt.........................................(no files to check)Skipped
+Terraform validate....................................(no files to check)Skipped
+BLOCK: Vault key material must never enter the repo...(no files to check)Skipped
+
+  What to look at
+    Detect hardcoded secrets..................................................Failed
+    RuleID:      vault-token
+    RuleID:      vault-service-token
+    1:01AM WRN leaks found: 2
+  ✔ the commit is blocked before the token enters the history

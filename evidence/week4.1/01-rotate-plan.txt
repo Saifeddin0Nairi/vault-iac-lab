@@ -1,0 +1,47 @@
+$ make rotate-plan
+./scripts/rotate-and-verify.sh --dry-run
+────────────────────────────────────────────────────────────
+  Phase 4.1 — rotate and verify   (secret/ansible/become, DRY RUN)
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+
+────────────────────────────────────────────────────────────
+  CHECK 0 — preflight
+────────────────────────────────────────────────────────────
+  PASS  Vault reachable and unsealed at http://127.0.0.1:8200
+  PASS  token accepted  policies=[root]
+  PASS  secret/ansible/become exists at version 2
+  PASS  target vault-lab-ssh-target running, started 2026-12-24T17:15:27.932642279Z
+  PASS  working tree clean — the zero-touch proof has a baseline
+  PASS  the target already holds the CURRENT become password — a known-good start
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — BEFORE
+────────────────────────────────────────────────────────────
+    secret/ansible/become version            2
+      password_hash  sha256[0:16]            27fcd2353515fa55
+    target /etc/shadow  sha256[0:16]         27fcd2353515fa55
+    previous version destroyed?              false
+    target StartedAt                         2026-12-24T17:15:27.932642279Z
+    stamp configured_at                      2026-12-24T17:18:29Z
+  PASS  snapshot taken. The only two secret-derived values above are sha256
+    digests, computed and discarded inside one pipeline. Nothing was printed.
+
+────────────────────────────────────────────────────────────
+  DRY RUN — what this would do, in order
+────────────────────────────────────────────────────────────
+    1  ./scripts/configure-phase3.sh --rotate
+         writes v3. v2 stays readable: the WINDOW opens.
+    2  source ./scripts/ansible-approle-env.sh && ansible-playbook playbook.yml
+         PLAY 2 probes with v3, falls back to v2 if this host has not
+         caught up, installs the new hash, switches back and runs sudo -k.
+    3  CHECK 5-8: hash changed, host took it, repo untouched, no restart,
+         stamp fresh.
+
+    NOT done here, and not stubbed: the SSH keypair. See --keys, and
+    docs/phase4-rotation.md section 2.
+
+────────────────────────────────────────────────────────────
+  DRY RUN — nothing was changed
+────────────────────────────────────────────────────────────

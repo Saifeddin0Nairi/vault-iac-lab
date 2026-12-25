@@ -1,0 +1,70 @@
+$ make tf-insecure
+source ./scripts/tf-approle-env.sh && terraform -chdir=terraform/insecure-demo plan -input=false -out=tfplan
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+data.vault_kv_secret_v2.db: Reading...
+data.vault_kv_secret_v2.db: Read complete after 0s [id=secret/data/db/creds]
+
+Terraform used the selected providers to generate the following execution plan. Resource actions are indicated with the following
+symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # terraform_data.state_anchor will be created
+  + resource "terraform_data" "state_anchor" {
+      + id     = (known after apply)
+      + input  = "phase2-insecure-demo"
+      + output = (known after apply)
+    }
+
+Plan: 1 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + now_grep_the_state = "jq -r '.resources[] | select(.type==\"vault_kv_secret_v2\") | .instances[].attributes.data' terraform.tfstate"
+  + username           = (sensitive value)
+╷
+│ Warning: Deprecated Resource
+│
+│   with data.vault_kv_secret_v2.db,
+│   on main.tf line 68, in data "vault_kv_secret_v2" "db":
+│   68: data "vault_kv_secret_v2" "db" {
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource `vault_kv_secret_v2` instead
+╵
+╷
+│ Warning: Deprecated value used
+│
+│   on main.tf line 80, in output "username":
+│   80:   value       = data.vault_kv_secret_v2.db.data["username"]
+│
+│   The deprecation originates from data.vault_kv_secret_v2.db
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource `vault_kv_secret_v2` instead
+│
+│ (and one more similar warning elsewhere)
+╵
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"
+source ./scripts/tf-approle-env.sh && terraform -chdir=terraform/insecure-demo apply -input=false tfplan
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+terraform_data.state_anchor: Creating...
+terraform_data.state_anchor: Creation complete after 0s [id=9efae115-d0fa-3fb1-9ae1-110ef8cb6de6]
+
+Apply complete! Resources: 1 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+now_grep_the_state = "jq -r '.resources[] | select(.type==\"vault_kv_secret_v2\") | .instances[].attributes.data' terraform.tfstate"
+username = <sensitive>
+
+── the password Terraform just wrote to disk, key names only ──
+"password": <redacted, but it is right there>

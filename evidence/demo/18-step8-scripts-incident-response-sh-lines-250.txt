@@ -1,0 +1,25 @@
+$ ./scripts/incident-response.sh --lines 250 denials
+────────────────────────────────────────────────────────────
+  2 - DENIALS: every refused request in the window
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-25T00:00:33.847400444Z","path":"auth/token/lookup-self","op":"read","who":"-","policies":[],"error":"2 errors occurred:\n\t* permission denied\n\t* invalid token\n\n"}
+    {"time":"2026-12-25T00:00:50.399016867Z","path":"secret/data/ssh/deploy","op":"read","who":"approle","policies":["default","tf-policy"],"error":"1 error occurred:\n\t* permission denied\n\n"}
+
+    This is the ONLY query here that keeps errors. It is the other half of
+    every query above and below: those answer what HAPPENED, this answers
+    what was ATTEMPTED. Read them as a pair or you will report a refused
+    write as a completed rotation - which is exactly what 4.1 shipped.
+
+    The five deliberate must-fails in this lab appear here on every verify
+    run. Expected denials are noise; the finding is a denial from an
+    identity that had no reason to be asking. Learn the shape of yours.
+
+    WINDOW: the last 250 audit entries (--lines 250). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 1000 denials
+
+  What to look at
+    time (UTC) answer   policy           request path
+    00:00:33   REFUSED  (no token)       read    auth/token/lookup-self
+    00:00:50   REFUSED  tf-policy        read    secret/data/ssh/deploy
+  ✔ the refused requests are there too, with the one of step 4

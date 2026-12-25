@@ -1,0 +1,40 @@
+$ make operator-audit-probe
+./scripts/configure-operator.sh --probe-audit
+────────────────────────────────────────────────────────────
+  Phase 4.3 - is sys/audit sudo-protected on THIS build?
+────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────
+  1 - a scratch policy: read+list on sys/audit, no sudo
+────────────────────────────────────────────────────────────
+[+] wrote policy 'operator-audit-probe'
+
+────────────────────────────────────────────────────────────
+  2 - a token carrying ONLY that policy
+────────────────────────────────────────────────────────────
+[+] minted a 2-minute probe token hvs.CAES...
+    capabilities on sys/audit: list, read
+
+────────────────────────────────────────────────────────────
+  3 - the measurement:  vault audit list
+────────────────────────────────────────────────────────────
+    Error listing audits: Error making API request.
+
+    URL: GET http://127.0.0.1:8200/v1/sys/audit
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+
+    exit code: 2
+
+  PASS  read+list WITHOUT sudo is DENIED -> sys/audit is sudo-protected here
+    This is the answer the design assumed. operator-policy leaves sys/audit
+    out entirely, scripts/configure.sh step 1 degrades to a behavioural
+    probe (common.sh :: audit_device_live), and enabling the audit device
+    stays a one-time root action.
+[+] scratch policy 'operator-audit-probe' deleted
+
+    To confirm the CLI shape on this build:
+        vault path-help sys/audit
+        vault read sys/policy/operator-policy   # or: vault policy read operator-policy

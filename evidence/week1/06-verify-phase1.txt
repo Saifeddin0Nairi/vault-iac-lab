@@ -1,0 +1,52 @@
+$ make verify
+./scripts/verify-phase1.sh
+────────────────────────────────────────────────────────────
+  Phase 1 — verification
+────────────────────────────────────────────────────────────
+[*] Minting single-use SecretIDs and 60m tokens for both roles
+[+] terraform token hvs.CAES...   ansible token hvs.CAES...
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — terraform reads its OWN secret
+────────────────────────────────────────────────────────────
+    token scope: {"policies":["default","tf-policy"],"ttl":3599,"type":"service"}
+    username: app_rw   (password read OK, deliberately not printed)
+  PASS  terraform can read secret/db/creds
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — ansible reads its OWN secret (without printing it)
+────────────────────────────────────────────────────────────
+    fingerprint: 256 SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY deploy@vault-iac-lab (ED25519)
+  PASS  ansible can read secret/ssh/deploy, key is byte-intact
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — terraform reads the ANSIBLE path  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Error reading secret/data/ssh/deploy: Error making API request.
+
+    URL: GET http://127.0.0.1:8200/v1/secret/data/ssh/deploy
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+    exit code: 2
+  PASS  denied with 403 permission denied — least privilege holds
+
+────────────────────────────────────────────────────────────
+  Capabilities, from each token's own point of view
+────────────────────────────────────────────────────────────
+    tf  -> secret/data/db/creds   : read
+    tf  -> secret/data/ssh/deploy : deny
+    ans -> secret/data/ssh/deploy : read
+    ans -> secret/data/db/creds   : deny
+
+────────────────────────────────────────────────────────────
+  Audit trail — this JSON line is your SIEM detection rule
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:13:18.141393873Z","path":"secret/data/ssh/deploy","policies":["default","tf-policy"],"error":"1 error occurred:\n\t* permission denied\n\n"}
+
+[+] both AppRole tokens revoked
+
+────────────────────────────────────────────────────────────
+  PHASE 1 VERIFIED — both roles scoped, cross-read denied
+────────────────────────────────────────────────────────────

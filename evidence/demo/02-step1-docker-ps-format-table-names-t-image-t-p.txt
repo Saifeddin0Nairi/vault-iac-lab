@@ -1,0 +1,6 @@
+$ docker ps --format table {{.Names}}\t{{.Image}}\t{{.Ports}}
+NAMES                  IMAGE                   PORTS
+vault-lab-ssh-target   8934a228bd46            127.0.0.1:2222->2222/tcp
+vault-lab-postgres     postgres:17-alpine      127.0.0.1:15432->5432/tcp
+vault                  hashicorp/vault:2.0.4   127.0.0.1:8200->8200/tcp
+  ✔ three containers, reachable from this machine only (127.0.0.1)

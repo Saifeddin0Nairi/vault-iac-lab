@@ -1,0 +1,24 @@
+$ make status
+vault status || true
+Key             Value
+---             -----
+Seal Type       shamir
+Initialized     true
+Sealed          false
+Total Shares    5
+Threshold       3
+Version         2.0.4
+Build Date      2026-08-03T16:14:36Z
+Storage Type    file
+Cluster Name    vault-cluster-7ae44b83
+Cluster ID      a8ca507d-9d4b-08c9-73f4-94dd3c131a49
+HA Enabled      false
+
+  What to look at
+    Seal Type       shamir
+    Sealed          false
+    Total Shares    5
+    Threshold       3
+    Version         2.0.4
+    Storage Type    file
+  ✔ Vault is open. After a restart it takes three of the five key shares

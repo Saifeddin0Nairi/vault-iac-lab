@@ -1,0 +1,50 @@
+$ make close-window
+./scripts/rotate-and-verify.sh --close-window
+────────────────────────────────────────────────────────────
+  Phase 4.2 — close the rotation window   (secret/ansible/become)
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+
+────────────────────────────────────────────────────────────
+  STEP 1 — what is actually open
+────────────────────────────────────────────────────────────
+    current version : v4
+    version v3  : false  (destroyed?)
+[!] v3 is READABLE. Anyone holding read on secret/data/ansible/become can
+[!] fetch it with: vault kv get -version=3 secret/ansible/become
+[!] That is threat-model row 31, and it is what this command exists to end.
+
+────────────────────────────────────────────────────────────
+  STEP 2 — MEASURE every consumer. Not ask. Not assume.
+────────────────────────────────────────────────────────────
+    destroy is irreversible, and a consumer still on v3 when v3 goes
+    away is stranded with no automated way back — ./scripts/strand-demo.sh
+    demonstrates exactly that failure on purpose.
+
+    vault password_hash sha256[0:16] : d3131f3658ed79e3
+
+    CONSUMER                     shadow sha256[0:16] VERDICT
+    ---------------------------- ------------------ -------
+    vault-lab-ssh-target         d3131f3658ed79e3   on N
+
+    1 consumer(s): 1 on N, 0 behind, 0 uninspectable
+
+  PASS  every consumer is proven to be on v4 — the window can be closed
+
+────────────────────────────────────────────────────────────
+  STEP 3 — destroy v3
+────────────────────────────────────────────────────────────
+[!] NOT destroying anything: --yes was not given.
+
+    vault kv destroy -versions=3 secret/ansible/become
+
+    or re-run this with the flag, which does the measurement again first:
+        ./scripts/rotate-and-verify.sh --close-window --yes
+
+    requiring a second flag for an irreversible operation is the whole
+    difference between a runbook and an accident.
+
+────────────────────────────────────────────────────────────
+  MEASURED, NOT CLOSED — re-run with --yes
+────────────────────────────────────────────────────────────

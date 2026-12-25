@@ -1,0 +1,46 @@
+$ make configure2
+./scripts/configure-phase2.sh
+────────────────────────────────────────────────────────────
+  Phase 2 — configure
+────────────────────────────────────────────────────────────
+[*] Preflight
+[=] postgres container already running — skipping the port-15432 check
+[+] operator token present, docker reachable, host port 15432 usable
+[*] Starting PostgreSQL
+[+] postgres ready — published on 127.0.0.1:15432, container port 5432
+[*] Applying vault/postgres-init.sql over the container's local socket
+    psql:<stdin>:36: NOTICE:  role "vault_root" has already been granted membership in role "app_owner" by role "postgres"
+    GRANT ROLE
+    You are now connected to database "appdb" as user "postgres".
+    REVOKE
+    GRANT
+    GRANT
+    REVOKE
+    GRANT
+      rolname   | rolcanlogin | rolcreaterole
+    ------------+-------------+---------------
+     app_owner  | f           | f
+     vault_root | t           | t
+    (2 rows)
+
+[+] app_owner, appdb and vault_root present
+[=] database secrets engine already mounted at database/
+[=] connection database/config/pg-appdb exists  (--reconfigure-db to rewrite)
+[+] role terraform -> pg-appdb  default_ttl=1h  max_ttl=24h
+[*]     read path: database/creds/terraform  (each read mints a new database login)
+[=] secret/ssh/deploy-pub already matches secret/ssh/deploy  (SHA256:fEFL3/Ucjj2igCcw+frhcd3gQBVOBVUJRPBokbZypBM)
+[+] policy re-applied: tf-policy  (11 paths)
+[+] policy re-applied: ansible-policy  (9 paths)
+[!] tokens minted BEFORE this point still carry the old policy. Phase 2 paths
+[!] only appear in tokens issued from now on — mint a fresh one before testing.
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Run Terraform (each target mints its own single-use SecretID):
+
+    make tf-init
+    make tf-plan
+    make tf-apply
+
+  Then:  ./scripts/verify-phase2.sh

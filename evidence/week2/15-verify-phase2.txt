@@ -1,0 +1,98 @@
+$ make verify2
+./scripts/verify-phase2.sh
+────────────────────────────────────────────────────────────
+  Phase 2 — verification
+────────────────────────────────────────────────────────────
+[*] Minting single-use SecretIDs and 60m tokens for both roles
+[+] terraform token hvs.CAES...   ansible token hvs.CAES...
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — terraform mints a DYNAMIC postgres login with a 1h lease
+────────────────────────────────────────────────────────────
+    lease_id       : database/creds/terraform/Jb5gpfsLMwaxW0Jgyv2YhPQr
+    lease_duration : 3600s
+    username       : v-approle-terrafor-HYWA1n2MPyqmk7phhHOk-1798132539   (password read OK, deliberately not printed)
+
+    $ vault list sys/leases/lookup/database/creds/terraform
+      Keys
+      ----
+      Jb5gpfsLMwaxW0Jgyv2YhPQr
+  PASS  the lease is in sys/leases — Vault is tracking a credential it will revoke on its own
+
+    $ vault lease lookup database/creds/terraform/Jb5gpfsLMwaxW0Jgyv2YhPQr
+      issue_time      2026-12-24T17:15:39.272915426Z
+      renewable       true
+      ttl             1h
+
+    pg_roles       : v-approle-terrafor-HYWA1n2MPyqmk7phhHOk-1798132539 valid_until=2026-12-24 18:15:44+00
+  PASS  the role exists in PostgreSQL and carries an expiry Vault set
+  PASS  the minted role can open a session — current_user = v-approle-terrafor-HYWA1n2MPyqmk7phhHOk-1798132539
+    caveat: this connects to 127.0.0.1 from INSIDE the container, and the
+    official image's pg_hba trusts that (method=trust in the log). It proves
+    the role is usable, not that the password is. Terraform connecting from
+    WSL over the docker bridge hits the scram rule — that is the auth proof.
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — terraform reads the PUBLIC half of the deploy key
+────────────────────────────────────────────────────────────
+    fingerprint: 256 SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY deploy@vault-iac-lab (ED25519)
+  PASS  terraform can read secret/ssh/deploy-pub
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — ansible reads the SAME public key from the SAME path
+────────────────────────────────────────────────────────────
+    fingerprint: 256 SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY deploy@vault-iac-lab (ED25519)
+  PASS  ansible can read secret/ssh/deploy-pub
+    one path, one source of truth. Phase 4 rewrites it once and both sides follow.
+
+────────────────────────────────────────────────────────────
+  CHECK 4 — terraform reads the PRIVATE key  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Error reading secret/data/ssh/deploy: Error making API request.
+
+    URL: GET http://127.0.0.1:8200/v1/secret/data/ssh/deploy
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+    exit code: 2
+  PASS  denied with 403 permission denied — splitting the keypair holds
+    the same denial through Terraform:  terraform -chdir=terraform/deny-demo plan
+
+────────────────────────────────────────────────────────────
+  CHECK 5 — what each terraform.tfstate actually contains
+────────────────────────────────────────────────────────────
+  PASS  terraform/terraform.tfstate holds no password or private_key field
+[!] terraform/insecure-demo/terraform.tfstate not found — run 'make tf-insecure' to see the contrast (CHECK 5b skipped)
+
+────────────────────────────────────────────────────────────
+  Capabilities, from each token's own point of view
+────────────────────────────────────────────────────────────
+    tf  -> database/creds/terraform         : read
+    tf  -> secret/data/ssh/deploy-pub       : read
+    tf  -> secret/data/ssh/deploy           : deny
+    ans -> secret/data/ssh/deploy-pub       : read
+    ans -> database/creds/terraform         : deny
+
+────────────────────────────────────────────────────────────
+  Audit trail — dynamic credential issued, then revoked
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:15:24.774144552Z","path":"database/creds/terraform","policies":["default","tf-policy"],"lease":"database/creds/terraform/ayOBknqTZ13sU3qsRAgP4FzF","ttl":null}
+    {"time":"2026-12-24T17:15:27.651871327Z","path":"database/creds/terraform","policies":["default","tf-policy"],"lease":"database/creds/terraform/HYoMEyoRixZL5ui78e7a0jnX","ttl":null}
+    {"time":"2026-12-24T17:15:32.024786513Z","path":"sys/leases/revoke-prefix/database/creds/terraform","policies":["root"],"lease":null,"ttl":null}
+    {"time":"2026-12-24T17:15:39.274803727Z","path":"database/creds/terraform","policies":["default","tf-policy"],"lease":"database/creds/terraform/Jb5gpfsLMwaxW0Jgyv2YhPQr","ttl":null}
+
+    the credential Terraform used never appears in this log, only its lease.
+    Values are HMAC-SHA256'd with a per-cluster salt; the metadata is the point.
+
+────────────────────────────────────────────────────────────
+  PostgreSQL log — a second, independent witness
+────────────────────────────────────────────────────────────
+    vault-lab-postgres  | 2026-12-24 17:15:27.796 UTC [115] LOG:  connection authorized: user=v-approle-terrafor-9y8K0HpCFvbOsDktfhpC-1798132527 database=appdb application_name=Terraform provider
+    vault-lab-postgres  | 2026-12-24 17:15:39.935 UTC [151] LOG:  connection authenticated: user="v-approle-terrafor-HYWA1n2MPyqmk7phhHOk-1798132539" method=trust (/var/lib/postgresql/data/pg_hba.conf:119)
+    vault-lab-postgres  | 2026-12-24 17:15:39.935 UTC [151] LOG:  connection authorized: user=v-approle-terrafor-HYWA1n2MPyqmk7phhHOk-1798132539 database=appdb application_name=psql
+    empty until a terraform apply has run — Vault and Terraform cannot forge this.
+
+────────────────────────────────────────────────────────────
+  PHASE 2 VERIFIED — dynamic credential leased and revoked, private key still denied
+────────────────────────────────────────────────────────────

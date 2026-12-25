@@ -1,0 +1,36 @@
+$ make tf-apply
+source ./scripts/tf-approle-env.sh && terraform -chdir=terraform apply -input=false tfplan
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+ephemeral.vault_database_secret.app: Opening...
+ephemeral.vault_database_secret.app: Opening complete after 0s
+ephemeral.vault_database_secret.app: Closing...
+ephemeral.vault_database_secret.app: Closing complete after 0s
+╷
+│ Warning: Deprecated value used
+│
+│   on main.tf line 67, in locals:
+│   67:   deploy_public_key = trimspace(data.vault_kv_secret_v2.deploy_pub.data["public_key"])
+│
+│   The deprecation originates from data.vault_kv_secret_v2.deploy_pub
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource
+│ `vault_kv_secret_v2` instead
+╵
+
+Apply complete! Resources: 0 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+postgres_schema = "appdb.deploy"
+postgres_schema_owner = "app_owner"
+prove_state_is_clean = "grep -Eio '\"(password|private_key)\"[[:space:]]*:[[:space:]]*\"[^\"]+\"' terraform.tfstate"
+ssh_target_container = "vault-lab-ssh-target"
+ssh_target_endpoint = "deploy@127.0.0.1:2222"
+
+  What to look at
+    ephemeral.vault_database_secret.app: Opening complete after 0s
+    ephemeral.vault_database_secret.app: Closing complete after 0s
+    Apply complete! Resources: 0 added, 0 changed, 0 destroyed.
+  ✔ the same for the apply, with a second login

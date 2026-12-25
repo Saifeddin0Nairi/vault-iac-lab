@@ -1,0 +1,124 @@
+$ make tf-plan
+source ./scripts/tf-approle-env.sh && terraform -chdir=terraform plan -input=false -out=tfplan
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+data.vault_kv_secret_v2.deploy_pub: Reading...
+ephemeral.vault_database_secret.app: Opening...
+data.vault_kv_secret_v2.deploy_pub: Read complete after 0s [id=secret/data/ssh/deploy-pub]
+ephemeral.vault_database_secret.app: Opening complete after 0s
+ephemeral.vault_database_secret.app: Closing...
+ephemeral.vault_database_secret.app: Closing complete after 0s
+
+Terraform used the selected providers to generate the following execution plan. Resource actions are indicated with the following
+symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # docker_container.ssh_target will be created
+  + resource "docker_container" "ssh_target" {
+      + attach                                      = false
+      + bridge                                      = (known after apply)
+      + command                                     = (known after apply)
+      + container_logs                              = (known after apply)
+      + container_read_refresh_timeout_milliseconds = 15000
+      + entrypoint                                  = (known after apply)
+      + env                                         = (sensitive value)
+      + exit_code                                   = (known after apply)
+      + hostname                                    = "vault-lab-ssh-target"
+      + id                                          = (known after apply)
+      + image                                       = (known after apply)
+      + init                                        = (known after apply)
+      + ipc_mode                                    = (known after apply)
+      + log_driver                                  = (known after apply)
+      + logs                                        = false
+      + memory_reservation                          = 0
+      + must_run                                    = true
+      + name                                        = "vault-lab-ssh-target"
+      + network_data                                = (known after apply)
+      + network_mode                                = "bridge"
+      + read_only                                   = false
+      + remove_volumes                              = true
+      + restart                                     = "unless-stopped"
+      + rm                                          = false
+      + runtime                                     = (known after apply)
+      + security_opts                               = (known after apply)
+      + shm_size                                    = (known after apply)
+      + start                                       = true
+      + stdin_open                                  = false
+      + stop_signal                                 = (known after apply)
+      + stop_timeout                                = (known after apply)
+      + tty                                         = false
+      + wait                                        = false
+      + wait_timeout                                = 60
+
+      + healthcheck (known after apply)
+
+      + labels (known after apply)
+
+      + ports {
+          + external = 2222
+          + internal = 2222
+          + ip       = "127.0.0.1"
+          + protocol = "tcp"
+        }
+    }
+
+  # docker_image.ssh_target will be created
+  + resource "docker_image" "ssh_target" {
+      + id           = (known after apply)
+      + image_id     = (known after apply)
+      + keep_locally = true
+      + name         = "lscr.io/linuxserver/openssh-server:10.3_p1-r0-ls233"
+      + repo_digest  = (known after apply)
+    }
+
+  # postgresql_schema.deploy will be created
+  + resource "postgresql_schema" "deploy" {
+      + database      = (known after apply)
+      + drop_cascade  = false
+      + id            = (known after apply)
+      + if_not_exists = true
+      + name          = "deploy"
+      + owner         = "app_owner"
+
+      + policy (known after apply)
+    }
+
+Plan: 3 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + postgres_schema       = "appdb.deploy"
+  + postgres_schema_owner = "app_owner"
+  + prove_state_is_clean  = "grep -Eio '\"(password|private_key)\"[[:space:]]*:[[:space:]]*\"[^\"]+\"' terraform.tfstate"
+  + ssh_target_container  = "vault-lab-ssh-target"
+  + ssh_target_endpoint   = "deploy@127.0.0.1:2222"
+╷
+│ Warning: Deprecated Resource
+│
+│   with data.vault_kv_secret_v2.deploy_pub,
+│   on main.tf line 58, in data "vault_kv_secret_v2" "deploy_pub":
+│   58: data "vault_kv_secret_v2" "deploy_pub" {
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource `vault_kv_secret_v2` instead
+╵
+╷
+│ Warning: Deprecated value used
+│
+│   on main.tf line 67, in locals:
+│   67:   deploy_public_key = trimspace(data.vault_kv_secret_v2.deploy_pub.data["public_key"])
+│
+│   The deprecation originates from data.vault_kv_secret_v2.deploy_pub
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource `vault_kv_secret_v2` instead
+│
+│ (and one more similar warning elsewhere)
+╵
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"

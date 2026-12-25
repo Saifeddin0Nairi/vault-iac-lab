@@ -1,0 +1,8 @@
+$ docker exec vault-lab-postgres psql -U postgres -d appdb -c SELECT rolname, rolvaliduntil FROM pg_roles WHERE rolname LIKE 'v-approle%' ORDER BY 2 DESC LIMIT 2
+rolname                       |     rolvaliduntil
+----------------------------------------------------+------------------------
+ v-approle-terrafor-sXyhABMrpW4w3TzVUqBx-1798156847 | 2026-12-25 01:00:52+00
+ v-approle-terrafor-Qa5251mUPAi5RowrfZ1c-1798156845 | 2026-12-25 01:00:50+00
+(2 rows)
+
+  ✔ Vault created these two logins for the two commands above. They stop working after one hour

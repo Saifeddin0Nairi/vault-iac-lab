@@ -1,0 +1,157 @@
+$ make incident
+./scripts/incident-response.sh all
+
+────────────────────────────────────────────────────────────
+  1 - SUCCESSFUL reads of secret/data/ansible/become
+────────────────────────────────────────────────────────────
+
+    who = .auth.display_name. approle-terraform / approle-ansible are the
+    machine identities; userpass-operator is the human one. A read of this
+    path by anything OTHER than the identity that is supposed to consume it
+    is the finding - not the count.
+
+    WINDOW: the last 40 audit entries (--lines 40). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 160 all
+
+────────────────────────────────────────────────────────────
+  2 - DENIALS: every refused request in the window
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T23:59:31.893105758Z","path":"auth/token/lookup-self","op":"read","who":"-","policies":[],"error":"2 errors occurred:\n\t* permission denied\n\t* invalid token\n\n"}
+    {"time":"2026-12-24T23:59:34.681862997Z","path":"auth/token/lookup-self","op":"read","who":"-","policies":[],"error":"2 errors occurred:\n\t* permission denied\n\t* invalid token\n\n"}
+    {"time":"2026-12-24T23:59:40.946449188Z","path":"sys/audit","op":"read","who":"userpass-operator","policies":["default","operator-policy"],"error":"1 error occurred:\n\t* permission denied\n\n"}
+
+    This is the ONLY query here that keeps errors. It is the other half of
+    every query above and below: those answer what HAPPENED, this answers
+    what was ATTEMPTED. Read them as a pair or you will report a refused
+    write as a completed rotation - which is exactly what 4.1 shipped.
+
+    The five deliberate must-fails in this lab appear here on every verify
+    run. Expected denials are noise; the finding is a denial from an
+    identity that had no reason to be asking. Learn the shape of yours.
+
+    WINDOW: the last 40 audit entries (--lines 40). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 160 all
+
+────────────────────────────────────────────────────────────
+  3 - LOGINS: every successful authentication in the window
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T23:59:38.664247143Z","via":"auth/userpass/login/operator","policies":["default","operator-policy"],"accessor":"hmac-sha256:c38e7d53d3f15d26fe9c3c8a1651963e0ebc91e57710e3005e5b199ac52b2bf6","ttl":0,"from":"172.18.0.1"}
+
+    ONE login per ansible-playbook run and ONE per terraform WALK, by design
+    (secret_id_num_uses=1). Two within a second of each other from a single
+    play means a Vault lookup is being re-evaluated - Phase 3 section 5.
+
+    The accessor is the join key. Take an accessor from here and grep it out
+    of the other queries to get everything ONE session did.
+
+    WINDOW: the last 40 audit entries (--lines 40). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 160 all
+
+────────────────────────────────────────────────────────────
+  4 - SECRETID MINTS: a burst is harvesting, not work
+────────────────────────────────────────────────────────────
+
+    PER MINUTE - the shape that matters more than the lines:
+
+    Normal here is 1-3 a minute: one per make tf-plan, tf-apply, ansible-run
+    or verify script. Ten in a minute with no human running anything is
+    HARVESTING - something with the operator's credential stockpiling
+    single-use SecretIDs for later. wrapped:false where this repo always
+    wraps is the same signal from a different angle.
+
+    This is the query that watches the escalation operator-policy still has.
+
+    WINDOW: the last 40 audit entries (--lines 40). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 160 all
+
+────────────────────────────────────────────────────────────
+  5 - ACL POLICY WRITES: who changed what a role is allowed to do
+────────────────────────────────────────────────────────────
+
+    Both spellings are matched: modern Vault writes sys/policies/acl/<name>
+    and older builds used sys/policy/<name>. Which one your CLI uses is an
+    implementation detail; a query that only knew one would miss the event.
+
+    EXPECTED: three writes per configure run - tf-policy and ansible-policy
+    from step_policies, and operator-policy only from configure-operator.sh.
+    A write to tf-policy that is NOT next to a configure run is the
+    escalation in vault/operator-policy.hcl section 7 being used. The next
+    thing to look for is a mint (query 4) and then a login (query 3) on the
+    role that just got wider, within seconds.
+
+    WINDOW: the last 40 audit entries (--lines 40). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 160 all
+
+────────────────────────────────────────────────────────────
+  6 - ROTATIONS: successful writes to a rotated secret
+────────────────────────────────────────────────────────────
+
+    The operator writes these paths. ansible-policy and tf-policy hold READ
+    and nothing else, so neither should ever appear on a line here - that
+    asymmetry is verify-phase4.sh CHECK 3, and this is where you would see
+    it break.
+
+    The AUTHORITY on how many versions exist is KV metadata, not this query:
+        vault kv metadata get secret/ansible/become
+    Fewer lines here than versions there means the window is the limit.
+
+    WINDOW: the last 40 audit entries (--lines 40). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 160 all
+
+────────────────────────────────────────────────────────────
+  7 - DESTROYS: irreversible removals of a KV version
+────────────────────────────────────────────────────────────
+
+    secret/destroy/ is IRREVERSIBLE - the ciphertext is gone and undelete
+    cannot bring it back. secret/delete/ is the soft one and pairs with
+    secret/undelete/. Only ONE thing in this repo destroys anything:
+        make close-window-yes   ->   scripts/rotate-and-verify.sh --close-window --yes
+    A destroy line with no close-window run behind it is an incident.
+
+    The versions field is the point of this query and it is ALSO the
+    question kv-version-probe exists to answer: if it prints an HMAC or
+    '<not in .request.data>', the log cannot tell you WHICH version went.
+
+    WINDOW: the last 40 audit entries (--lines 40). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 160 all
+
+────────────────────────────────────────────────────────────
+  8 - DYNAMIC POSTGRES CREDENTIALS: every mint, with its lease
+────────────────────────────────────────────────────────────
+
+    Each line is a PostgreSQL login that existed for an hour. Two spellings
+    of the lease field are tried because where a dynamic secret's lease id
+    lands in an audit record depends on the Vault version - if both come
+    back '<none in this record>', print one raw entry and look:
+        ./scripts/incident-response.sh --lines 40 db-creds  # then:
+        make tf-leases
+
+    Terraform's ephemeral close does NOT revoke the lease - threat-model
+    row 19 - so a line here with no matching revoke is an orphan, not an
+    attack. Sweep them:  make tf-clean-leases
+
+    WINDOW: the last 40 audit entries (--lines 40). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 160 all
+
+────────────────────────────────────────────────────────────
+  Eight queries, one window of 40 entries.
+────────────────────────────────────────────────────────────
+    Correlate by .auth.accessor, not by time: two things can happen in the
+    same second and one accessor is one session.
+
+    None of this tells you what was DONE with anything, and none of it
+    survives 'docker volume rm vault-logs'. Read the header of this file.
+
+
+one question at a time, and the two measurements:
+    ./scripts/incident-response.sh --help
+    ./scripts/incident-response.sh reads secret/data/ansible/become
+    ./scripts/incident-response.sh kv-version-probe

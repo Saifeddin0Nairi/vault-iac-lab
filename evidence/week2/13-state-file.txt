@@ -1,0 +1,2 @@
+$ make tf-state
+clean — no password or private_key in terraform/terraform.tfstate

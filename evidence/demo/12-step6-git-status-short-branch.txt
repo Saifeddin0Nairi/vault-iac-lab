@@ -1,0 +1,3 @@
+$ git status --short --branch
+## main...origin/main
+  ✔ not one file of the project changed

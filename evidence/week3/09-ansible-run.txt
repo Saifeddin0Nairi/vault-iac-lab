@@ -1,0 +1,117 @@
+$ make ansible-run
+source ./scripts/ansible-approle-env.sh && cd ansible && ansible-playbook playbook.yml
+[+] VAULT_LAB_ROLE_ID=7c056a71...  VAULT_LAB_SECRET_ID=<set, single-use, 10m>  role=ansible
+[+] lab ssh-agent pid 14913  (empty — the playbook loads the key from Vault)
+[*]     stop it when you are done:  make ansible-agent-stop
+[*]     ONE playbook run per source. Re-source before the next one.
+[*]     never run ansible-playbook with ANSIBLE_LOG_PATH set while this is exported
+
+PLAY [Phase 3 · PLAY 1 — fetch from Vault (controller only)] *********************************************************************
+
+TASK [Refuse to run without a SecretID and an ssh-agent] *************************************************************************
+ok: [localhost]
+
+TASK [Authenticate to Vault — the ONE AppRole login of this run] *****************************************************************
+changed: [localhost]
+
+TASK [Keep the token, forget the SecretID] ***************************************************************************************
+ok: [localhost]
+
+TASK [Fetch the become password from Vault] **************************************************************************************
+ok: [localhost]
+
+TASK [Fetch the deploy PRIVATE key from Vault] ***********************************************************************************
+ok: [localhost]
+
+TASK [Fetch the deploy PUBLIC key from Vault (not confidential)] *****************************************************************
+ok: [localhost]
+
+TASK [Load the private key into the ssh-agent — stdin only, no file] *************************************************************
+changed: [localhost]
+
+TASK [List the agent's identities — public halves only, safe to print] ***********************************************************
+ok: [localhost]
+
+TASK [The loaded key must match the key Terraform installed on the target] *******************************************************
+ok: [localhost]
+
+TASK [Publish to PLAY 2 only what PLAY 2 needs] **********************************************************************************
+ok: [localhost]
+
+TASK [What PLAY 1 did, without saying what it fetched] ***************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "vault            : http://127.0.0.1:8200",
+        "approle logins   : 1   (this run, this play, task 2)",
+        "become password  : fetched, 32 chars, never displayed",
+        "password hash    : $6$...  (algorithm prefix only)",
+        "private key      : in ssh-agent for 900s, never written to disk",
+        "public key       : ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC8PQ0y/Ee0BqLtsqT7FtvTl4g2T9Z62aY/wB+qxiX4a deploy@vault-iac-lab"
+    ]
+}
+
+PLAY [Phase 3 · PLAY 2 — configure the target with the Vault password] ***********************************************************
+
+TASK [Adopt the CURRENT become password from Vault] ******************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Does the CURRENT password open sudo on this host] **************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Bootstrap python3 on the target (the image has none)] **********************************************************************
+changed: [vault-lab-ssh-target]
+
+TASK [Gather facts now that an interpreter exists] *******************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Set the deploy user's password from the hash Vault holds] ******************************************************************
+changed: [vault-lab-ssh-target]
+
+TASK [The host now holds the CURRENT password - switch to it] ********************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Drop sudo's cached timestamp so the new password is really used] ***********************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Make sudo actually ask for a password] *************************************************************************************
+[WARNING]: Module remote_tmp /root/.ansible/tmp did not exist and was created with a mode of 0700, this may cause issues when running as another user. To avoid this, create the remote_tmp dir with the correct permissions manually
+changed: [vault-lab-ssh-target]
+
+TASK [sudo must now REFUSE to run without a password] ****************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [A privileged action that only the Vault password can authorise] ************************************************************
+changed: [vault-lab-ssh-target]
+
+TASK [What PLAY 2 changed] *******************************************************************************************************
+ok: [vault-lab-ssh-target] => {
+    "msg": [
+        "sudoers rewritten : True   (false on a re-run == idempotent)",
+        "sudo -n           : refused, rc=1  <- least privilege is now real",
+        "stamp             : /etc/vault-lab-phase3.stamp written as root",
+        "CAVEAT            : the image re-appends the NOPASSWD line on every",
+        "                    container restart. Re-run this play after `docker restart`."
+    ]
+}
+
+PLAY [Phase 3 · PLAY 3 — revoke, don't wait for expiry] **************************************************************************
+
+TASK [Revoke the Vault token this run minted] ************************************************************************************
+changed: [localhost]
+
+TASK [Drop the deploy key from the lab ssh-agent] ********************************************************************************
+changed: [localhost]
+
+TASK [Nothing survives this play] ************************************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "vault token   : revoked (auth/token/revoke-self)",
+        "ssh-agent     : identities dropped",
+        "secret_id     : already burned by the single login — it was num_uses=1",
+        "on disk       : nothing. Prove it:  ./scripts/verify-phase3.sh"
+    ]
+}
+
+PLAY RECAP ***********************************************************************************************************************
+localhost                  : ok=14   changed=4    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0
+vault-lab-ssh-target       : ok=11   changed=4    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0

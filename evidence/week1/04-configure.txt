@@ -1,0 +1,29 @@
+$ make configure
+./scripts/configure.sh
+────────────────────────────────────────────────────────────
+  Phase 1 — configure
+────────────────────────────────────────────────────────────
+[+] audit device enabled -> /vault/logs/audit.log
+[*]     values are HMAC-SHA256'd with a per-cluster salt, not plaintext —
+[*]     but the log still maps principal -> secret -> timestamp. Treat as sensitive.
+[!] if EVERY audit device fails to write, Vault stops serving requests rather than lose the trail.
+[+] KV v2 mounted at secret/  (versioning is what makes Phase 4 rollback safe)
+[+] secret/db/creds -> version 1
+[+] secret/ssh/deploy -> version 1
+[+]     fingerprint verified: SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY — local copy destroyed, Vault is now sole custodian
+[+] policy applied: tf-policy  (5 paths)
+[+] policy applied: ansible-policy  (5 paths)
+[+] approle auth method enabled
+[+] role 'terraform' -> [tf-policy]  ttl=60m  role_id=9424fb0a...  staged at ~/.vault-lab/approle/terraform.role_id
+[+] role 'ansible' -> [ansible-policy]  ttl=60m  role_id=7c056a71...  staged at ~/.vault-lab/approle/ansible.role_id
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Mint a response-wrapped SecretID (never cached on disk):
+
+    WRAP=$(vault write -f -wrap-ttl=120s -field=wrapping_token \
+             auth/approle/role/terraform/secret-id)
+    VAULT_TOKEN="$WRAP" vault unwrap -field=secret_id
+
+  Then:  ./scripts/verify-phase1.sh

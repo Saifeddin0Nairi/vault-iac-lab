@@ -1,0 +1,28 @@
+$ make hooks
+pre-commit install --hook-type pre-commit --hook-type pre-push
+pre-commit installed at .git/hooks/pre-commit
+pre-commit installed at .git/hooks/pre-push
+pre-commit run --all-files
+[INFO] Initializing environment for https://github.com/gitleaks/gitleaks.
+[INFO] Initializing environment for https://github.com/pre-commit/pre-commit-hooks.
+[INFO] Initializing environment for https://github.com/koalaman/shellcheck-precommit.
+[INFO] Initializing environment for https://github.com/antonbabenko/pre-commit-terraform.
+[INFO] Installing environment for https://github.com/gitleaks/gitleaks.
+[INFO] Once installed this environment will be reused.
+[INFO] This may take a few minutes...
+[INFO] Installing environment for https://github.com/pre-commit/pre-commit-hooks.
+[INFO] Once installed this environment will be reused.
+[INFO] This may take a few minutes...
+Detect hardcoded secrets..................................................Passed
+detect private key........................................................Passed
+check for merge conflicts.................................................Passed
+check for added large files...............................................Passed
+check yaml................................................................Passed
+check json............................................(no files to check)Skipped
+check that executables have shebangs......................................Passed
+fix end of files..........................................................Passed
+trim trailing whitespace..................................................Passed
+mixed line ending.........................................................Passed
+ShellCheck v0.10.0........................................................Passed
+Terraform fmt.........................................(no files to check)Skipped
+BLOCK: Vault key material must never enter the repo...(no files to check)Skipped

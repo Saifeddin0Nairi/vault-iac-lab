@@ -1,0 +1,60 @@
+$ make verify-static
+./scripts/verify-all.sh --static
+────────────────────────────────────────────────────────────
+  vault-iac-lab — full verification
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+  mode : static only (A, B, G)
+
+────────────────────────────────────────────────────────────
+  A — toolchain
+────────────────────────────────────────────────────────────
+  PASS  docker present
+  PASS  vault present
+  PASS  jq present
+  PASS  curl present
+  PASS  openssl present
+  PASS  ssh-keygen present
+  PASS  git present
+  PASS  tar present
+  PASS  docker compose v2 present  (5.7.0)
+        vault CLI v2.0.4
+  PASS  terraform 1.15.8  (>= 1.11 required)
+  PASS  shellcheck present (optional)
+  PASS  gitleaks present (optional)
+  PASS  pre-commit present (optional)
+
+────────────────────────────────────────────────────────────
+  B — repo integrity
+────────────────────────────────────────────────────────────
+  PASS  all 32 expected files present
+  PASS  every scripts/*.sh is executable
+  PASS  no CRLF line endings in any code file
+  PASS  bash -n clean on all scripts
+  PASS  shellcheck -x clean on all scripts
+  PASS  no duplicate path blocks in either policy file
+  PASS  tf-policy.hcl extends Phase 1 correctly and still denies the private key
+  PASS  terraform fmt -check clean
+  PASS  provider lock files present in all three root modules
+  PASS  phase2-manifest.sha256: every shipped file byte-identical to what was delivered
+
+────────────────────────────────────────────────────────────
+  C-F — runtime, terraform, Phase 1, Phase 2
+────────────────────────────────────────────────────────────
+  SKIP  skipped (--static)
+
+────────────────────────────────────────────────────────────
+  G — git hygiene
+────────────────────────────────────────────────────────────
+  PASS  no key material, state file or .env is tracked by git
+  PASS  pre-commit hook installed
+  PASS  gitleaks: no secret anywhere in the git history
+  PASS  working tree clean
+
+────────────────────────────────────────────────────────────
+  27 passed   0 failed   1 skipped
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  STATIC CHECKS PASSED — now run without --static
+────────────────────────────────────────────────────────────

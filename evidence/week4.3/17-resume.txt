@@ -1,0 +1,60 @@
+$ make resume
+./scripts/bootstrap.sh --auto-unseal
+────────────────────────────────────────────────────────────
+  Phase 1 — bootstrap
+────────────────────────────────────────────────────────────
+[*] Preflight
+[=] lab container already running — skipping the port-8200 check
+[+] docker, vault v2.0.4, jq, curl present
+[+] key material directory: /home/saif/.vault-lab (mode 0700)
+[*] Starting the file-backend Vault
+[+] up 2/2
+ ✔ Container vault              Running                                                                                       0.0s
+ ✔ Container vault-lab-postgres Running                                                                                       0.0s
+[+] API responding at http://127.0.0.1:8200
+[=] already initialised
+[=] already unsealed
+[*] Authenticating with the bootstrap root token
+[=] the root token in /home/saif/.vault-lab/init.json is REJECTED
+[!] The bootstrap root token no longer authenticates. That is the Phase 4.3
+[!] end state, not a fault. Vault is up and unsealed; authenticate as the
+[!] OPERATOR instead:
+
+    source ./scripts/operator-env.sh
+
+[!] If you need a capability operator-policy does not have, the way back is
+[!] the quorum, not this file:
+[!]     ./scripts/configure-operator.sh --recovery
+[!]
+[!] /home/saif/.vault-lab/init.json is NOT less dangerous than it was. Three of its five shares
+[!] still reconstruct a root token. The risk moved; it did not vanish.
+[=] /home/saif/.vault-lab/env.sh already holds a token that still works - left untouched
+[*]     that is your operator session:  source /home/saif/.vault-lab/env.sh
+
+────────────────────────────────────────────────────────────
+  Vault is up, unsealed and authenticated
+────────────────────────────────────────────────────────────
+Key             Value
+---             -----
+Seal Type       shamir
+Initialized     true
+Sealed          false
+Total Shares    5
+Threshold       3
+Version         2.0.4
+Build Date      2026-08-03T16:14:36Z
+Storage Type    file
+Cluster Name    vault-cluster-7ae44b83
+Cluster ID      a8ca507d-9d4b-08c9-73f4-94dd3c131a49
+HA Enabled      false
+
+[!] A script cannot export into the shell that invoked it — that is a
+[!] property of fork(), not a bug. Load the session yourself:
+
+    source ./scripts/operator-env.sh
+
+  That logs in as the operator and rewrites /home/saif/.vault-lab/env.sh with an
+  8-hour, least-privilege token. Then, as usual:
+
+    ./scripts/verify-phase1.sh
+    make verify-all

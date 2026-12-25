@@ -1,0 +1,97 @@
+$ make operator-probe
+./scripts/configure-operator.sh --probe
+────────────────────────────────────────────────────────────
+  Phase 4.3 - the operator identity, measured
+────────────────────────────────────────────────────────────
+    VAULT_TOKEN already carries operator-policy - measuring THAT token.
+
+────────────────────────────────────────────────────────────
+  IDENTITY
+────────────────────────────────────────────────────────────
+    display_name             userpass-operator
+    policies                 [default,operator-policy]
+    ttl                      28797s
+
+  PASS  not root
+  PASS  ttl is finite (28797s) - the credential ages out on its own
+
+────────────────────────────────────────────────────────────
+  GRANTED - every path in vault/operator-policy.hcl, asked of Vault
+────────────────────────────────────────────────────────────
+    PATH                                                 DECLARED               LIVE
+    ----                                                 --------               ----
+    sys/mounts                                           read                   read
+    sys/auth                                             read                   read
+    secret/data/db/creds                                 create,update,read     create, read, update
+    secret/metadata/db/creds                             read                   read
+    secret/data/ssh/deploy                               create,update,read     create, read, update
+    secret/metadata/ssh/deploy                           read                   read
+    secret/data/ssh/deploy-pub                           create,update,read     create, read, update
+    secret/metadata/ssh/deploy-pub                       read                   read
+    secret/data/ansible/become                           create,update,read     create, read, update
+    secret/metadata/ansible/become                       read                   read
+    secret/destroy/ansible/become                        update                 update
+    secret/delete/ansible/become                         update                 update
+    secret/undelete/ansible/become                       update                 update
+    auth/approle/role/terraform                          create,update,read     create, read, update
+    auth/approle/role/ansible                            create,update,read     create, read, update
+    auth/approle/role/terraform/role-id                  read                   read
+    auth/approle/role/ansible/role-id                    read                   read
+    auth/approle/role/terraform/secret-id                create,update          create, update
+    auth/approle/role/ansible/secret-id                  create,update          create, update
+    database/config/pg-appdb                             create,update,read     create, read, update
+    database/roles/terraform                             create,update,read     create, read, update
+    database/rotate-root/pg-appdb                        update                 update
+    sys/leases/lookup/database/creds/terraform           list                   list
+    sys/leases/lookup                                    update                 update
+    sys/leases/revoke                                    update                 update
+    sys/leases/revoke-prefix/database/creds/terraform    update                 update
+    sys/policies/acl/tf-policy                           create,update,read     create, read, update
+    sys/policies/acl/ansible-policy                      create,update,read     create, read, update
+    sys/policies/acl/operator-policy                     read                   read
+    sys/wrapping/wrap                                    update                 update
+    auth/token/lookup-self                               read                   read
+    auth/token/renew-self                                update                 update
+    auth/token/revoke-self                               update                 update
+    sys/capabilities-self                                update                 update
+    auth/userpass/users/operator/password                update                 update
+
+  PASS  every capability declared in the policy file is live on this token
+
+────────────────────────────────────────────────────────────
+  MUST SAY DENY - the deliberate holes
+────────────────────────────────────────────────────────────
+    sys/audit                                            deny
+    sys/audit/file                                       deny
+    sys/audit-hash/file                                  deny
+    auth/token/create                                    deny
+    sys/seal                                             deny
+    sys/mounts/secret                                    deny
+    sys/auth/approle                                     deny
+    auth/userpass/users/operator                         deny
+    sys/policies/acl/some-policy-that-does-not-exist     deny
+    secret/data/some/path/that/does/not/exist            deny
+    secret/destroy/ssh/deploy                            deny
+    database/creds/terraform                             deny
+
+  PASS  sys/policies/acl/operator-policy is exactly [read] - it can see its own scope and not change it
+
+────────────────────────────────────────────────────────────
+  THE ESCALATION THIS IDENTITY STILL HAS
+────────────────────────────────────────────────────────────
+    sys/policies/acl/tf-policy and .../ansible-policy are writable, because
+    all three configure scripts re-apply both files. Anything holding that
+    can widen tf-policy, mint a terraform SecretID with the grant above, and
+    log in as a role that is now root-equivalent. Two hops.
+
+    It is not removable without breaking the brief. What bounds it:
+      - this token cannot write its OWN policy (the line above)
+      - every sys/policies/acl/ write is query 5 of scripts/incident-response.sh
+      - verify-phase4.sh CHECK 7 asserts the LIVE machine policies still deny
+        what their must-fails depend on
+    Detective, not preventive. Say that out loud in the report.
+
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  MEASURED - the table above is what this identity can do
+────────────────────────────────────────────────────────────

@@ -1,0 +1,283 @@
+$ make rotate
+./scripts/rotate-and-verify.sh
+────────────────────────────────────────────────────────────
+  Phase 4.1 — rotate and verify   (secret/ansible/become)
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+
+────────────────────────────────────────────────────────────
+  CHECK 0 — preflight
+────────────────────────────────────────────────────────────
+  PASS  Vault reachable and unsealed at http://127.0.0.1:8200
+  PASS  token accepted  policies=[default,operator-policy]
+  PASS  secret/ansible/become exists at version 4
+  PASS  target vault-lab-ssh-target running, started 2026-12-24T23:57:40.794924428Z
+  PASS  working tree clean — the zero-touch proof has a baseline
+  PASS  the target already holds the CURRENT become password — a known-good start
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — BEFORE
+────────────────────────────────────────────────────────────
+    secret/ansible/become version            4
+      password_hash  sha256[0:16]            d3131f3658ed79e3
+    target /etc/shadow  sha256[0:16]         d3131f3658ed79e3
+    previous version destroyed?              false
+    target StartedAt                         2026-12-24T23:57:40.794924428Z
+    stamp configured_at                      2026-12-24T23:57:52Z
+  PASS  snapshot taken. The only two secret-derived values above are sha256
+    digests, computed and discarded inside one pipeline. Nothing was printed.
+
+────────────────────────────────────────────────────────────
+  STEP 2 — write a new version of secret/ansible/become
+────────────────────────────────────────────────────────────
+    configure-phase3.sh holds the operator token. ansible-policy has READ and
+    nothing else, so the consumer cannot rotate its own credential — which is
+    what CHECK 3 of verify-phase4.sh proves with a write that returns 403.
+[*] $ /home/saif/vault-iac-lab/scripts/configure-phase3.sh --rotate
+────────────────────────────────────────────────────────────
+  Phase 3 — configure
+────────────────────────────────────────────────────────────
+[*] Preflight
+[+] operator token present, Vault unsealed, KV v2 mounted
+[!] rotating: the target host keeps the OLD password until you re-run 'make ansible-run'
+[+] secret/ansible/become -> version 5
+[+]     fields: username, password, password_hash ($6$ sha512-crypt), salt
+[+]     hash verified against the password before either left this script
+[*]     the cleartext existed in one shell variable and is gone. Vault is sole custodian.
+[+] policy re-applied: tf-policy  (11 paths)
+[+] policy re-applied: ansible-policy  (9 paths)
+[+] the LIVE ansible-policy carries secret/data/ansible/become
+[+] tf-policy does NOT list secret/data/ansible/become — the deny-demo will still deny
+[!] tokens minted BEFORE this point still carry the old policy. Phase 3 paths
+[!] only appear in tokens issued from now on — source ./scripts/ansible-approle-env.sh again.
+[+] target container vault-lab-ssh-target is running on 127.0.0.1:2222
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Install the Ansible side, once:
+
+    make ansible-deps
+
+  Then run it (the helper mints ONE single-use SecretID per run):
+
+    source ./scripts/ansible-approle-env.sh
+    make ansible-run
+
+  Then:  ./scripts/verify-phase3.sh
+
+  PASS  a new version written
+  PASS  secret/ansible/become  v4 -> v5
+  PASS  version 4 is still readable — THE ROTATION WINDOW IS OPEN
+    that is what lets PLAY 2 reach a host that has not caught up yet.
+    closing it is Phase 4.2:  vault kv destroy -versions=4 secret/ansible/become
+
+────────────────────────────────────────────────────────────
+  STEP 3 — one Ansible run delivers it to the host
+────────────────────────────────────────────────────────────
+    this is the zero-touch half. No file in this repo changed; the play reads
+    whatever version Vault currently holds, and PLAY 2 probes with it first.
+[*] $ source ./scripts/ansible-approle-env.sh && cd ansible && ansible-playbook playbook.yml
+
+[+] VAULT_LAB_ROLE_ID=7c056a71...  VAULT_LAB_SECRET_ID=<set, single-use, 10m>  role=ansible
+[+] lab ssh-agent pid 11182  (empty — the playbook loads the key from Vault)
+[*]     stop it when you are done:  make ansible-agent-stop
+[*]     ONE playbook run per source. Re-source before the next one.
+[*]     never run ansible-playbook with ANSIBLE_LOG_PATH set while this is exported
+
+PLAY [Phase 3 · PLAY 1 — fetch from Vault (controller only)] *********************************************************************
+
+TASK [Refuse to run without a SecretID and an ssh-agent] *************************************************************************
+ok: [localhost]
+
+TASK [Authenticate to Vault — the ONE AppRole login of this run] *****************************************************************
+changed: [localhost]
+
+TASK [Keep the token, forget the SecretID] ***************************************************************************************
+ok: [localhost]
+
+TASK [Fetch the become password from Vault] **************************************************************************************
+ok: [localhost]
+
+TASK [Fetch the deploy PRIVATE key from Vault] ***********************************************************************************
+ok: [localhost]
+
+TASK [Fetch the deploy PUBLIC key from Vault (not confidential)] *****************************************************************
+ok: [localhost]
+
+TASK [Load the private key into the ssh-agent — stdin only, no file] *************************************************************
+changed: [localhost]
+
+TASK [List the agent's identities — public halves only, safe to print] ***********************************************************
+ok: [localhost]
+
+TASK [The loaded key must match the key Terraform installed on the target] *******************************************************
+ok: [localhost]
+
+TASK [Fetch the PREVIOUS version of the become password] *************************************************************************
+ok: [localhost]
+
+TASK [Publish to PLAY 2 only what PLAY 2 needs] **********************************************************************************
+ok: [localhost]
+
+TASK [What PLAY 1 did, without saying what it fetched] ***************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "vault            : http://127.0.0.1:8200",
+        "approle logins   : 1   (this run, this play, task 2)",
+        "become password  : fetched, 32 chars, never displayed",
+        "password hash    : $6$...  (algorithm prefix only)",
+        "private key      : in ssh-agent for 900s, never written to disk",
+        "public key       : ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINmnP0nQu86FihkrZ8jauo7lUFbreF7BHk2U5uu91caB deploy@vault-iac-lab"
+    ]
+}
+
+PLAY [Phase 3 · PLAY 2 — configure the target with the Vault password] ***********************************************************
+
+TASK [Adopt the CURRENT become password from Vault] ******************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Does the CURRENT password open sudo on this host] **************************************************************************
+[ERROR]: Task failed: Incorrect sudo password
+Origin: /home/saif/vault-iac-lab/ansible/playbook.yml:263:7
+
+261     # wrong sudo password is a TASK failure, not an unreachable host, so it
+262     # can be caught and recovered from.
+263     - name: Does the CURRENT password open sudo on this host
+          ^ column 7
+
+fatal: [vault-lab-ssh-target]: FAILED! => {"changed": false, "msg": "Task failed: Incorrect sudo password"}
+...ignoring
+
+TASK [Fall back to the PREVIOUS password - this host has not caught up] **********************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Does the PREVIOUS password open sudo] **************************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Bootstrap python3 on the target (the image has none)] **********************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Gather facts now that an interpreter exists] *******************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Set the deploy user's password from the hash Vault holds] ******************************************************************
+changed: [vault-lab-ssh-target]
+
+TASK [The host now holds the CURRENT password - switch to it] ********************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Drop sudo's cached timestamp so the new password is really used] ***********************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Make sudo actually ask for a password] *************************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [sudo must now REFUSE to run without a password] ****************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [A privileged action that only the Vault password can authorise] ************************************************************
+changed: [vault-lab-ssh-target]
+
+TASK [What PLAY 2 changed] *******************************************************************************************************
+ok: [vault-lab-ssh-target] => {
+    "msg": [
+        "sudoers rewritten : False   (false on a re-run == idempotent)",
+        "sudo -n           : refused, rc=1  <- least privilege is now real",
+        "stamp             : /etc/vault-lab-phase3.stamp written as root",
+        "CAVEAT            : the image re-appends the NOPASSWD line on every",
+        "                    container restart. Re-run this play after `docker restart`."
+    ]
+}
+
+PLAY [Phase 3 · PLAY 3 — revoke, don't wait for expiry] **************************************************************************
+
+TASK [Revoke the Vault token this run minted] ************************************************************************************
+changed: [localhost]
+
+TASK [Drop the deploy key from the lab ssh-agent] ********************************************************************************
+changed: [localhost]
+
+TASK [Nothing survives this play] ************************************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "vault token   : revoked (auth/token/revoke-self)",
+        "ssh-agent     : identities dropped",
+        "secret_id     : already burned by the single login — it was num_uses=1",
+        "on disk       : nothing. Prove it:  ./scripts/verify-phase3.sh"
+    ]
+}
+
+PLAY RECAP ***********************************************************************************************************************
+localhost                  : ok=15   changed=4    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+vault-lab-ssh-target       : ok=13   changed=2    unreachable=0    failed=0    skipped=1    rescued=0    ignored=1
+
+
+  PASS  the play completed — the host now holds what Vault holds
+
+────────────────────────────────────────────────────────────
+  CHECK 4 — AFTER
+────────────────────────────────────────────────────────────
+    secret/ansible/become version            5
+      password_hash  sha256[0:16]            cf66920bed82796d
+    target /etc/shadow  sha256[0:16]         cf66920bed82796d
+    previous version destroyed?              false
+    target StartedAt                         2026-12-24T23:57:40.794924428Z
+    stamp configured_at                      2026-12-24T23:58:49Z
+
+────────────────────────────────────────────────────────────
+  CHECK 5 — the new value reached the consumer, and nothing was printed
+────────────────────────────────────────────────────────────
+  PASS  the stored hash CHANGED   v4 d3131f3658ed79e3  ->  v5 cf66920bed82796d
+  PASS  the target's /etc/shadow now holds the NEW hash, byte for byte
+      before: shadow=d3131f3658ed79e3  vault=d3131f3658ed79e3
+      after : shadow=cf66920bed82796d  vault=cf66920bed82796d
+    Vault wrote it, Ansible carried it, and no file in this repo mentions either.
+
+
+────────────────────────────────────────────────────────────
+  CHECK 6 — ZERO TOUCH: the rotation changed no file in this repository
+────────────────────────────────────────────────────────────
+  PASS  git status --porcelain is EMPTY after a full rotation
+    no playbook edited, no inventory edited, no variable re-typed. Ansible
+    reads the value from Vault at run time, so a new credential flows
+    through unchanged code.
+  PASS  phase4-manifest.sha256: every shipped file byte-identical to what was delivered
+
+
+────────────────────────────────────────────────────────────
+  CHECK 7 — did the target start underneath the measurement?
+────────────────────────────────────────────────────────────
+    the image's init script runs on EVERY container start: it re-appends the
+    NOPASSWD sudoers line AND resets the deploy password to a random 8-character
+    value nobody holds. A before/after comparison that straddles an unnoticed
+    start is measuring the start, not the rotation.
+
+    StartedAt is the field. RestartCount is NOT: a daemon-level restart leaves
+    it at 0 while StartedAt moves, so it would report no drift through exactly
+    the event that caused the drift.
+
+      before: 2026-12-24T23:57:40.794924428Z
+      after : 2026-12-24T23:57:40.794924428Z
+  PASS  same start time — the before/after comparison is valid
+
+
+────────────────────────────────────────────────────────────
+  CHECK 8 — the stamp describes THIS container, not a previous one
+────────────────────────────────────────────────────────────
+    /etc/vault-lab-phase3.stamp is written as root by PLAY 2, and CHECK 4 of
+    verify-phase3.sh treats its existence as proof of a privileged write.
+    /etc lives in the container layer and survives a start, so the stamp
+    outlives the state it describes. An artefact proving something happened
+    once is not proof that it is still true.
+
+      stamp configured_at : 2026-12-24T23:58:49Z
+      container StartedAt : 2026-12-24T23:57:40.794924428Z
+  PASS  the stamp was written AFTER this container started — it describes the live state
+
+
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  ROTATED AND VERIFIED — now run: ./scripts/verify-phase4.sh
+────────────────────────────────────────────────────────────

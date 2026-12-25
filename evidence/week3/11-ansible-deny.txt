@@ -1,0 +1,33 @@
+$ make ansible-deny
+[+] VAULT_LAB_ROLE_ID=9424fb0a...  VAULT_LAB_SECRET_ID=<set, single-use, 10m>  role=terraform
+[*]     for the must-fail only:  make ansible-deny
+[*]     no ssh-agent started — the deny-demo never connects to a host
+
+PLAY [Phase 3 · deny-demo — terraform AppRole reaching for the become password] **************************************************
+
+TASK [Refuse to run without the TERRAFORM AppRole in the environment] ************************************************************
+ok: [localhost]
+
+TASK [Authenticate as terraform (this part is allowed)] **************************************************************************
+changed: [localhost]
+
+TASK [Confirm the token really is the terraform role] ****************************************************************************
+ok: [localhost] => {
+    "msg": "authenticated, token policies = default,tf-policy"
+}
+
+TASK [MUST FAIL — read the become password with the terraform token] *************************************************************
+[ERROR]: Task failed: Module failed: Forbidden: Permission Denied to path ['ansible/become'].
+Origin: /home/saif/vault-iac-lab/ansible/playbooks/deny-demo.yml:61:7
+
+59
+60     # This MUST FAIL with 403.
+61     - name: MUST FAIL — read the become password with the terraform token
+         ^ column 7
+
+fatal: [localhost]: FAILED! => {"censored": "the output has been hidden due to the fact that 'no_log: true' was specified for this result", "changed": false}
+
+PLAY RECAP ***********************************************************************************************************************
+localhost                  : ok=3    changed=1    unreachable=0    failed=1    skipped=0    rescued=0    ignored=0
+
+PASS — denied with 403, as designed.

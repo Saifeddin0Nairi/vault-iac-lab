@@ -1,0 +1,49 @@
+$ make resume
+./scripts/bootstrap.sh --auto-unseal
+────────────────────────────────────────────────────────────
+  Phase 1 — bootstrap
+────────────────────────────────────────────────────────────
+[*] Preflight
+[=] lab container already running — skipping the port-8200 check
+[+] docker, vault v2.0.4, jq, curl present
+[+] key material directory: /home/saif/.vault-lab (mode 0700)
+[*] Starting the file-backend Vault
+[+] up 2/2
+ ✔ Container vault              Running                                                                                       0.0s
+ ✔ Container vault-lab-postgres Running                                                                                       0.0s
+[+] API responding at http://127.0.0.1:8200
+[=] already initialised
+[=] already unsealed
+[*] Authenticating with the bootstrap root token
+[+] authenticated  token=hvs.2TFm...  policies=[root]  ttl=0s (0 = never expires)
+[!] This is a ROOT token, and ttl=0 means it never expires. Use it for
+[!] bootstrap only. Phase 4.3 replaces it with a named operator identity:
+[!]     ./scripts/configure-operator.sh
+[!]     source ./scripts/operator-env.sh
+[!]     ./scripts/configure-operator.sh --revoke-root --yes
+[+] wrote /home/saif/.vault-lab/env.sh (mode 0600)
+
+────────────────────────────────────────────────────────────
+  Vault is up, unsealed and authenticated
+────────────────────────────────────────────────────────────
+Key             Value
+---             -----
+Seal Type       shamir
+Initialized     true
+Sealed          false
+Total Shares    5
+Threshold       3
+Version         2.0.4
+Build Date      2026-08-03T16:14:36Z
+Storage Type    file
+Cluster Name    vault-cluster-7ae44b83
+Cluster ID      a8ca507d-9d4b-08c9-73f4-94dd3c131a49
+HA Enabled      false
+
+[!] A script cannot export into the shell that invoked it — that is a
+[!] property of fork(), not a bug. Load the session yourself:
+
+    source /home/saif/.vault-lab/env.sh
+
+  Then:  ./scripts/configure.sh   # KV v2, secrets, policies, AppRole
+         ./scripts/verify-phase1.sh

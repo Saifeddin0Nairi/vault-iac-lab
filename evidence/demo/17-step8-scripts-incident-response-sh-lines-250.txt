@@ -1,0 +1,36 @@
+$ ./scripts/incident-response.sh --lines 250 reads secret/data/ansible/become
+────────────────────────────────────────────────────────────
+  1 - SUCCESSFUL reads of secret/data/ansible/become
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-25T00:00:52.45324429Z","who":"approle","policies":["ansible-policy","default"],"accessor":"hmac-sha256:3734a43087cd7eb3acd9503238739b8c2a90a3a571a2cad4b952019a1ba76195","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:00:53.416315601Z","who":"approle","policies":["ansible-policy","default"],"accessor":"hmac-sha256:3734a43087cd7eb3acd9503238739b8c2a90a3a571a2cad4b952019a1ba76195","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:00.110335124Z","who":"userpass-operator","policies":["default","operator-policy"],"accessor":"hmac-sha256:c38e7d53d3f15d26fe9c3c8a1651963e0ebc91e57710e3005e5b199ac52b2bf6","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:00.212410018Z","who":"userpass-operator","policies":["default","operator-policy"],"accessor":"hmac-sha256:c38e7d53d3f15d26fe9c3c8a1651963e0ebc91e57710e3005e5b199ac52b2bf6","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:00.323048663Z","who":"userpass-operator","policies":["default","operator-policy"],"accessor":"hmac-sha256:c38e7d53d3f15d26fe9c3c8a1651963e0ebc91e57710e3005e5b199ac52b2bf6","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:00.552902273Z","who":"userpass-operator","policies":["default","operator-policy"],"accessor":"hmac-sha256:c38e7d53d3f15d26fe9c3c8a1651963e0ebc91e57710e3005e5b199ac52b2bf6","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:00.620735726Z","who":"userpass-operator","policies":["default","operator-policy"],"accessor":"hmac-sha256:c38e7d53d3f15d26fe9c3c8a1651963e0ebc91e57710e3005e5b199ac52b2bf6","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:01.707495192Z","who":"approle","policies":["ansible-policy","default"],"accessor":"hmac-sha256:8b252727ee82bfbf0ffa7df43e4f9dcb9c889b3278615379a1917c41522d7f6b","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:02.686936772Z","who":"approle","policies":["ansible-policy","default"],"accessor":"hmac-sha256:8b252727ee82bfbf0ffa7df43e4f9dcb9c889b3278615379a1917c41522d7f6b","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:04.962346332Z","who":"userpass-operator","policies":["default","operator-policy"],"accessor":"hmac-sha256:c38e7d53d3f15d26fe9c3c8a1651963e0ebc91e57710e3005e5b199ac52b2bf6","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:09.645061526Z","who":"approle","policies":["ansible-policy","default"],"accessor":"hmac-sha256:bce7a9349733cf6f33d119c61e07e03f10cd932bdc30ff7c500f0f5b74194c72","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:10.621502272Z","who":"approle","policies":["ansible-policy","default"],"accessor":"hmac-sha256:bce7a9349733cf6f33d119c61e07e03f10cd932bdc30ff7c500f0f5b74194c72","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:20.520435008Z","who":"approle","policies":["ansible-policy","default"],"accessor":"hmac-sha256:394ad9d97e356882e21f104f1e38dcc3f57ed6b78d6211e3220d99efffe5aabb","from":"172.18.0.1"}
+    {"time":"2026-12-25T00:01:21.501700949Z","who":"approle","policies":["ansible-policy","default"],"accessor":"hmac-sha256:394ad9d97e356882e21f104f1e38dcc3f57ed6b78d6211e3220d99efffe5aabb","from":"172.18.0.1"}
+
+    who = .auth.display_name. approle-terraform / approle-ansible are the
+    machine identities; userpass-operator is the human one. A read of this
+    path by anything OTHER than the identity that is supposed to consume it
+    is the finding - not the count.
+
+    WINDOW: the last 250 audit entries (--lines 250). Anything older
+    has scrolled out of this query and is still in the file. Every count above
+    is a LOWER BOUND. Raise it:  ./scripts/incident-response.sh --lines 1000 reads
+
+  What to look at
+    time (UTC) answer   policy           request path
+    00:01:04   allowed  operator-policy  read    secret/data/ansible/become
+    00:01:09   allowed  ansible-policy   read    secret/data/ansible/become
+    00:01:10   allowed  ansible-policy   read    secret/data/ansible/become
+    00:01:20   allowed  ansible-policy   read    secret/data/ansible/become
+    00:01:21   allowed  ansible-policy   read    secret/data/ansible/become
+  ✔ who read the sudo password, and when. The log never holds the password itself

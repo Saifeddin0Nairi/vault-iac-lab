@@ -1,0 +1,96 @@
+$ ./scripts/bootstrap.sh --auto-unseal
+────────────────────────────────────────────────────────────
+  Phase 1 — bootstrap
+────────────────────────────────────────────────────────────
+[*] Preflight
+[+] docker, vault v2.0.4, jq, curl present
+[+] key material directory: /home/saif/.vault-lab (mode 0700)
+[*] Starting the file-backend Vault
+[+] up 3/4
+ ✔ Network vault-iac-lab_default   Created                                                                                    0.1s
+ ✔ Volume vault-iac-lab_vault-data Created                                                                                    0.0s
+ ✔ Volume vault-iac-lab_vault-logs Created                                                                                    0.0s
+ ⠋ Container vault                 Creating                                                                                   0.0s
+
+
+
+
+ ⠋ Container vault                 Creating                                                                                   0.1s
+
+
+
+
+ ⠙ Container vault                 Starting                                                                                   0.2s
+
+
+
+
+ ⠹ Container vault                 Starting                                                                                   0.3s
+
+
+
+
+ ⠸ Container vault                 Starting                                                                                   0.4s
+
+
+
+
+ ⠼ Container vault                 Starting                                                                                   0.5s
+
+
+
+
+ ⠴ Container vault                 Starting                                                                                   0.6s
+
+
+
+
+ ⠦ Container vault                 Starting                                                                                   0.7s
+[+] up 4/4
+
+
+
+ ✔ Container vault                 Started                                                                                    0.7s
+[+] API responding at http://127.0.0.1:8200
+[*] Initialising: 5 key shares, threshold 3
+[+] initialised — 5 shares written to /home/saif/.vault-lab/init.json (mode 0600)
+[!] /home/saif/.vault-lab/init.json IS THE CROWN JEWELS.
+[!] 3 of 5 shares + the root token = total compromise of every secret this Vault will ever hold.
+[!] It sits outside the repo, and the block-vault-artifacts pre-commit hook refuses it by filename.
+[!] Production equivalent: auto-unseal against KMS/HSM, recovery shares split across 5 people.
+[*] Vault is sealed — need 3 of 5 shares
+[!] --auto-unseal: reading shares from /home/saif/.vault-lab/init.json. Convenience over safety; never on a shared host.
+[*] unseal progress 1/3
+[*] unseal progress 2/3
+[+] unseal progress 3/3 — UNSEALED
+[+] unsealed
+[*] Authenticating with the bootstrap root token
+[+] authenticated  token=hvs.2TFm...  policies=[root]  ttl=0s (0 = never expires)
+[!] This is a ROOT token. Use it for bootstrap only. Revoke it once Phase 2 is stable:
+[!]     vault token revoke "$(jq -r .root_token /home/saif/.vault-lab/init.json)"
+[+] wrote /home/saif/.vault-lab/env.sh (mode 0600)
+
+────────────────────────────────────────────────────────────
+  Vault is up, unsealed and authenticated
+────────────────────────────────────────────────────────────
+Key             Value
+---             -----
+Seal Type       shamir
+Initialized     true
+Sealed          false
+Total Shares    5
+Threshold       3
+Version         2.0.4
+Build Date      2026-08-03T16:14:36Z
+Storage Type    file
+Cluster Name    vault-cluster-7ae44b83
+Cluster ID      a8ca507d-9d4b-08c9-73f4-94dd3c131a49
+HA Enabled      false
+
+[!] A script cannot export into the shell that invoked it — that is a
+[!] property of fork(), not a bug. Load the session yourself:
+
+    source /home/saif/.vault-lab/env.sh
+
+  Then:  ./scripts/configure.sh   # KV v2, secrets, policies, AppRole
+         ./scripts/verify-phase1.sh

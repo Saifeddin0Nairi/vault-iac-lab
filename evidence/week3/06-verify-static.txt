@@ -1,0 +1,73 @@
+$ make verify-static
+./scripts/verify-all.sh --static
+────────────────────────────────────────────────────────────
+  vault-iac-lab — full verification
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+  mode : static only (A, B, G)
+
+────────────────────────────────────────────────────────────
+  A — toolchain
+────────────────────────────────────────────────────────────
+  PASS  docker present
+  PASS  vault present
+  PASS  jq present
+  PASS  curl present
+  PASS  openssl present
+  PASS  ssh-keygen present
+  PASS  git present
+  PASS  tar present
+  PASS  docker compose v2 present  (5.7.0)
+        vault CLI v2.0.4
+  PASS  terraform 1.15.8  (>= 1.11 required)
+  PASS  ansible-core 2.21.2  (>= 2.17 required by community.hashi_vault 7.x)
+  PASS  hvac 2.4.0 importable by ansible's interpreter  (>= 1.2.1 required)
+  PASS  collection community.hashi_vault installed  (7.1.0)
+  PASS  shellcheck present (optional)
+  PASS  gitleaks present (optional)
+  PASS  pre-commit present (optional)
+
+────────────────────────────────────────────────────────────
+  B — repo integrity
+────────────────────────────────────────────────────────────
+  PASS  all 44 expected files present
+  PASS  every scripts/*.sh is executable
+  PASS  no CRLF line endings in any code file
+  PASS  bash -n clean on all scripts
+  PASS  shellcheck -x clean on all scripts
+  PASS  no duplicate path blocks in either policy file
+  PASS  tf-policy.hcl extends Phase 1 correctly and still denies the private key
+  PASS  ansible-policy.hcl carries the Phase 3 become paths
+  PASS  tf-policy.hcl still does NOT grant the become password
+  PASS  ansible-playbook --syntax-check clean on all 4 playbooks
+  PASS  ansible/ansible.cfg still sets pipelining, fact_caching, retry_files and no log_path
+  PASS  no committable file carries a literal detect-private-key blacklists
+  PASS  terraform fmt -check clean
+  PASS  provider lock files present in all three root modules
+  PASS  phase3-manifest.sha256: every shipped file byte-identical to what was delivered
+
+────────────────────────────────────────────────────────────
+  C-F — runtime, terraform, Phase 1, Phase 2
+────────────────────────────────────────────────────────────
+  SKIP  skipped (--static)
+
+────────────────────────────────────────────────────────────
+  G — git hygiene
+────────────────────────────────────────────────────────────
+  PASS  no key material, state file or .env is tracked by git
+  PASS  pre-commit hook installed
+  PASS  gitleaks: no secret anywhere in the git history
+  PASS  working tree clean
+
+────────────────────────────────────────────────────────────
+  H — PHASE 3
+────────────────────────────────────────────────────────────
+  SKIP  skipped (--static)
+
+────────────────────────────────────────────────────────────
+  35 passed   0 failed   2 skipped
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  STATIC CHECKS PASSED — now run without --static
+────────────────────────────────────────────────────────────

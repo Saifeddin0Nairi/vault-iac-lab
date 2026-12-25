@@ -1,0 +1,53 @@
+$ make configure2
+[+] generated /home/saif/vault-iac-lab/vault/.env (mode 0600) with a random Postgres superuser password
+./scripts/configure-phase2.sh
+────────────────────────────────────────────────────────────
+  Phase 2 — configure
+────────────────────────────────────────────────────────────
+[*] Preflight
+[+] operator token present, docker reachable, host port 15432 usable
+[*] Starting PostgreSQL
+[+] postgres ready — published on 127.0.0.1:15432, container port 5432
+[*] Applying vault/postgres-init.sql over the container's local socket
+    CREATE ROLE
+    CREATE ROLE
+    GRANT ROLE
+    CREATE DATABASE
+    You are now connected to database "appdb" as user "postgres".
+    REVOKE
+    GRANT
+    GRANT
+    REVOKE
+    GRANT
+      rolname   | rolcanlogin | rolcreaterole
+    ------------+-------------+---------------
+     app_owner  | f           | f
+     vault_root | t           | t
+    (2 rows)
+
+[+] app_owner, appdb and vault_root present
+[+] database secrets engine mounted at database/
+[+] connection pg-appdb configured  (verify_connection=true, so Vault proved it can log in)
+[+] rotate-root done — the bootstrap password is now dead and ONLY Vault knows vault_root's password
+[!] consequence: destroy Vault's storage without destroying the postgres volume and
+[!] vault_root becomes unmanageable. Tear both down together, or re-run --reconfigure-db.
+[+] role terraform -> pg-appdb  default_ttl=1h  max_ttl=24h
+[*]     read path: database/creds/terraform  (each read mints a new database login)
+[+] secret/ssh/deploy-pub written from secret/ssh/deploy  (SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY)
+[*]     a public key is not confidential. It is in Vault so the PAIR has one
+[*]     source of truth — which is what lets Phase 4 rotate both halves at once.
+[+] policy re-applied: tf-policy  (11 paths)
+[+] policy re-applied: ansible-policy  (7 paths)
+[!] tokens minted BEFORE this point still carry the old policy. Phase 2 paths
+[!] only appear in tokens issued from now on — mint a fresh one before testing.
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Run Terraform (each target mints its own single-use SecretID):
+
+    make tf-init
+    make tf-plan
+    make tf-apply
+
+  Then:  ./scripts/verify-phase2.sh

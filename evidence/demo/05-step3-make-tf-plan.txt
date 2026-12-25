@@ -1,0 +1,48 @@
+$ make tf-plan
+source ./scripts/tf-approle-env.sh && terraform -chdir=terraform plan -input=false -out=tfplan
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+docker_image.ssh_target: Refreshing state... [id=sha256:8934a228bd467b29ec6862c81a7236c28809d5de210d11e4d58f2e097463aa23lscr.io/linuxserver/openssh-server:10.3_p1-r0-ls233]
+ephemeral.vault_database_secret.app: Opening...
+data.vault_kv_secret_v2.deploy_pub: Reading...
+data.vault_kv_secret_v2.deploy_pub: Read complete after 1s [id=secret/data/ssh/deploy-pub]
+ephemeral.vault_database_secret.app: Opening complete after 1s
+postgresql_schema.deploy: Refreshing state... [id=appdb.deploy]
+docker_container.ssh_target: Refreshing state... [id=f4cc6bb871b8942399d3938edfea5edf8534241d99556fc75bd33b9d74a82d72]
+ephemeral.vault_database_secret.app: Closing...
+ephemeral.vault_database_secret.app: Closing complete after 0s
+
+No changes. Your infrastructure matches the configuration.
+
+Terraform has compared your real infrastructure against your configuration
+and found no differences, so no changes are needed.
+╷
+│ Warning: Deprecated Resource
+│
+│   with data.vault_kv_secret_v2.deploy_pub,
+│   on main.tf line 58, in data "vault_kv_secret_v2" "deploy_pub":
+│   58: data "vault_kv_secret_v2" "deploy_pub" {
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource
+│ `vault_kv_secret_v2` instead
+╵
+╷
+│ Warning: Deprecated value used
+│
+│   on main.tf line 67, in locals:
+│   67:   deploy_public_key = trimspace(data.vault_kv_secret_v2.deploy_pub.data["public_key"])
+│
+│   The deprecation originates from data.vault_kv_secret_v2.deploy_pub
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource
+│ `vault_kv_secret_v2` instead
+│
+│ (and one more similar warning elsewhere)
+╵
+
+  What to look at
+    ephemeral.vault_database_secret.app: Opening complete after 1s
+    ephemeral.vault_database_secret.app: Closing complete after 0s
+    No changes. Your infrastructure matches the configuration.
+  ✔ Vault made a database login for this one run, and Terraform kept no copy

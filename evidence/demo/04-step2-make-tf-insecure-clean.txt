@@ -1,0 +1,3 @@
+$ make tf-insecure-clean
+shredded. Note that shred is best-effort on a journalling FS inside a WSL2 VHDX.
+  ✔ that file is gone again

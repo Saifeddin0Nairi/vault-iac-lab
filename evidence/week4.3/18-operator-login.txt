@@ -1,0 +1,8 @@
+$ source ./scripts/operator-env.sh
+    operator password for operator (hidden):
+[+] authenticated  hvs.CAES...  as=[userpass-operator]  policies=[default,operator-policy]
+[+]     ttl=28799s  accessor=Bzl4b98vqBRib6UbNAZrxBKU  (correlate this with the audit log)
+[+]     rewrote /home/saif/.vault-lab/env.sh (mode 0600) - other shells can source it
+[*]     this token EXPIRES, unlike the root token it replaces. When a script
+[*]     says 'token rejected', that is the TTL, not a bug: source this again.
+[*]     give it back early when you are done:  vault token revoke -self

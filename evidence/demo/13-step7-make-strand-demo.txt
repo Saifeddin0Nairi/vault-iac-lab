@@ -1,0 +1,41 @@
+$ make strand-demo
+./scripts/strand-demo.sh --strand
+────────────────────────────────────────────────────────────
+  Phase 4.2 — the rotation window, from the outside  (--strand)
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+  host : vault-lab-ssh-target
+
+────────────────────────────────────────────────────────────
+  STRANDING vault-lab-ssh-target — this is deliberate and reversible
+────────────────────────────────────────────────────────────
+  PASS  sudo demands a password on this host — a strand will actually bite
+    before  /etc/shadow sha256[0:16] : 35faeb91228702cc
+    after   /etc/shadow sha256[0:16] : 5b9b71bfa94054e9
+  PASS  the deploy account now holds a password that is neither N nor N-1
+    and that this machine never saw. Vault cannot produce it, because
+    Vault never issued it.
+
+────────────────────────────────────────────────────────────
+  NOW RUN THE PLAY. IT MUST FAIL. THAT FAILURE IS THE DELIVERABLE.
+────────────────────────────────────────────────────────────
+
+      source ./scripts/ansible-approle-env.sh && make ansible-run
+
+    expect, in PLAY 2, in this order:
+        Does the CURRENT password open sudo on this host   -> fatal, ...ignoring
+        Fall back to the PREVIOUS password                 -> ok  (set_fact only)
+        Does the PREVIOUS password open sudo               -> fatal, ...ignoring
+        Neither password opens sudo - say exactly how to recover  -> FAILED
+
+    then get it back — out of band, which is the only way left:
+        ./scripts/strand-demo.sh --recover
+
+────────────────────────────────────────────────────────────
+  done — ./scripts/strand-demo.sh --status to measure again
+────────────────────────────────────────────────────────────
+
+  What to look at
+    PASS  the deploy account now holds a password that is neither N nor N-1
+  ✔ this server now has a password that Vault does not know

@@ -1,0 +1,57 @@
+$ make configure-operator
+./scripts/configure-operator.sh
+────────────────────────────────────────────────────────────
+  Phase 4.3 - the operator identity
+────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────
+  PREFLIGHT
+────────────────────────────────────────────────────────────
+  PASS  token accepted  policies=[root]
+    this is the root token, which is what setup needs.
+
+────────────────────────────────────────────────────────────
+  1 - the userpass auth method
+────────────────────────────────────────────────────────────
+[+] userpass auth method enabled at auth/userpass/
+[*]     a human method, deliberately. AppRole is machine authentication and
+[*]     an operator AppRole means a long-lived SecretID on disk - see the
+[*]     header of scripts/operator-env.sh.
+
+────────────────────────────────────────────────────────────
+  2 - operator-policy
+────────────────────────────────────────────────────────────
+[+] policy applied: operator-policy  (35 paths, no wildcards)
+[+] the LIVE operator-policy carries its own read-only self-reference
+[+] the LIVE operator-policy grants sudo nowhere
+
+────────────────────────────────────────────────────────────
+  3 - the operator login
+────────────────────────────────────────────────────────────
+
+    Choose a password for the 'operator' identity. It is never written to a
+    file, never passed as an argument, and never printed. If you lose it the
+    recovery path is the generate-root ceremony:  --recovery
+
+    new password (hidden):
+    again  (hidden):
+[+] user 'operator' created  -> [operator-policy]  token_ttl=8h  token_max_ttl=24h
+[*]     token_ttl=8h is the whole point: this credential EXPIRES. The root
+[*]     token it replaces had ttl=0, which means never.
+[!] tokens minted BEFORE this point still carry the old policy list. Log in
+[!] again after any change here:  source ./scripts/operator-env.sh
+
+────────────────────────────────────────────────────────────
+  Identity created. It has NOT been proven yet, and root is still alive.
+────────────────────────────────────────────────────────────
+  In this order, and do not skip step 3:
+
+    1. source ./scripts/operator-env.sh
+    2. ./scripts/configure-operator.sh --probe
+    3. run the WHOLE lab as the operator - make configure, make configure2,
+       make configure3, make rotate-plan, make rotate-keys-plan,
+       make close-window, make rotate, make verify-all
+    4. ./scripts/configure-operator.sh --revoke-root --yes
+
+  Step 3 is the only thing that finds a missing path while root can still
+  fix it. docs/phase4-rotation.md section 8.4 is the checklist.

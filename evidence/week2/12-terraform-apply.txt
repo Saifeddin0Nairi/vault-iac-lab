@@ -1,0 +1,35 @@
+$ make tf-apply
+source ./scripts/tf-approle-env.sh && terraform -chdir=terraform apply -input=false tfplan
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+docker_image.ssh_target: Creating...
+ephemeral.vault_database_secret.app: Opening...
+ephemeral.vault_database_secret.app: Opening complete after 0s
+postgresql_schema.deploy: Creating...
+docker_image.ssh_target: Creation complete after 0s [id=sha256:8934a228bd467b29ec6862c81a7236c28809d5de210d11e4d58f2e097463aa23lscr.io/linuxserver/openssh-server:10.3_p1-r0-ls233]
+docker_container.ssh_target: Creating...
+postgresql_schema.deploy: Creation complete after 0s [id=appdb.deploy]
+ephemeral.vault_database_secret.app: Closing...
+ephemeral.vault_database_secret.app: Closing complete after 0s
+docker_container.ssh_target: Creation complete after 0s [id=b1fc28f75e4cb009be06078bd7326da818810613a42638f62ccd54da0b9c56b2]
+╷
+│ Warning: Deprecated value used
+│
+│   on main.tf line 67, in locals:
+│   67:   deploy_public_key = trimspace(data.vault_kv_secret_v2.deploy_pub.data["public_key"])
+│
+│   The deprecation originates from data.vault_kv_secret_v2.deploy_pub
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource `vault_kv_secret_v2` instead
+╵
+
+Apply complete! Resources: 3 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+postgres_schema = "appdb.deploy"
+postgres_schema_owner = "app_owner"
+prove_state_is_clean = "grep -Eio '\"(password|private_key)\"[[:space:]]*:[[:space:]]*\"[^\"]+\"' terraform.tfstate"
+ssh_target_container = "vault-lab-ssh-target"
+ssh_target_endpoint = "deploy@127.0.0.1:2222"

@@ -1,0 +1,45 @@
+$ make strand-recover
+./scripts/strand-demo.sh --recover
+────────────────────────────────────────────────────────────
+  Phase 4.2 — the rotation window, from the outside  (--recover)
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+  host : vault-lab-ssh-target
+
+────────────────────────────────────────────────────────────
+  BREAK-GLASS — the path that does not depend on the rotated secret
+────────────────────────────────────────────────────────────
+    docker restart runs the image's init script, which on EVERY start:
+      - re-appends 'deploy ALL=(ALL) NOPASSWD: ALL' to /etc/sudoers
+      - overwrites the deploy password with a random 8-char value
+    Both of those undo Phase 3. The first one is what gets you back in.
+
+    StartedAt before : 2026-12-24T23:57:40.794924428Z
+[*] $ docker restart vault-lab-ssh-target
+    StartedAt after  : 2026-12-25T00:01:15.514146371Z
+  PASS  the container started again — StartedAt moved
+    NOPASSWD rules for deploy : 1
+  PASS  passwordless sudo is back — the host is reachable again
+
+────────────────────────────────────────────────────────────
+  RECOVERED HALFWAY. FINISH IT:
+────────────────────────────────────────────────────────────
+
+      source ./scripts/ansible-approle-env.sh && make ansible-run
+
+    that run reinstalls python3, sets the CURRENT become password from Vault,
+    re-hardens /etc/sudoers and rewrites /etc/vault-lab-phase3.stamp.
+    Until it does, verify-phase4.sh CHECK 1 and CHECK 2 both FAIL, correctly:
+    the host is on a password Vault did not issue, and the stamp now predates
+    this container's start. Then:
+        make verify4     and     make verify-all
+
+────────────────────────────────────────────────────────────
+  done — ./scripts/strand-demo.sh --status to measure again
+────────────────────────────────────────────────────────────
+
+  What to look at
+    PASS  the container started again — StartedAt moved
+    PASS  passwordless sudo is back — the host is reachable again
+  ✔ a restart opens the server again, without the lost password

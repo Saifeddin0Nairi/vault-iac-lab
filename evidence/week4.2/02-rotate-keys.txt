@@ -1,0 +1,544 @@
+$ make rotate-keys
+./scripts/rotate-and-verify.sh --keys
+────────────────────────────────────────────────────────────
+  Phase 4.2 — rotate the SSH keypair
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+
+────────────────────────────────────────────────────────────
+  CHECK 0 — preflight  (key rotation)
+────────────────────────────────────────────────────────────
+  PASS  Vault reachable and unsealed at http://127.0.0.1:8200
+  PASS  token accepted  policies=[root]
+  PASS  all three KV paths exist  (ssh/deploy v1, ssh/deploy-pub v1, db/creds v1)
+  PASS  secret/ssh/deploy-pub already matches secret/ssh/deploy  (SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY)
+  PASS  target vault-lab-ssh-target running, id b1fc28f75e4c, started 2026-12-24T17:15:27.932642279Z
+  PASS  terraform/ is initialised
+  PASS  working tree clean — the zero-touch proof has a baseline
+  PASS  the running container already holds the CURRENT public key — a known-good start
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — BEFORE
+────────────────────────────────────────────────────────────
+    secret/ssh/deploy     fingerprint            SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY
+    secret/ssh/deploy-pub fingerprint            SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY
+    container PUBLIC_KEY  fingerprint            SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY
+    stamp deploy_public_key fingerprint          SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY
+    secret/ssh/deploy     version                1
+    secret/ssh/deploy-pub version                1
+    secret/db/creds       version                1
+    container id                                 b1fc28f75e4c
+  PASS  snapshot taken. Every value above is public by design.
+
+────────────────────────────────────────────────────────────
+  STEP 1 — write a NEW keypair, and a new secret/db/creds with it
+────────────────────────────────────────────────────────────
+[!] configure.sh --rotate rewrites secret/db/creds AND secret/ssh/deploy in ONE
+[!] call. There is no flag to separate them, so the static database secret is
+[!] rotated whether you wanted it or not. It is pull-only and nothing
+[!] authenticates with it, so nothing breaks — but say so, do not discover it.
+[*] $ /home/saif/vault-iac-lab/scripts/configure.sh --rotate
+────────────────────────────────────────────────────────────
+  Phase 1 — configure
+────────────────────────────────────────────────────────────
+[=] audit device file/ already enabled
+[=] KV v2 already mounted at secret/
+[+] secret/db/creds -> version 2
+[+] secret/ssh/deploy -> version 2
+[+]     fingerprint verified: SHA256:QtVlf1QeaeDqi1VqDu+uffmFgPRjXejVaHqwx6limyo — local copy destroyed, Vault is now sole custodian
+[+] policy applied: tf-policy  (11 paths)
+[+] policy applied: ansible-policy  (9 paths)
+[=] approle auth method already enabled
+[+] role 'terraform' -> [tf-policy]  ttl=60m  role_id=9424fb0a...  staged at ~/.vault-lab/approle/terraform.role_id
+[+] role 'ansible' -> [ansible-policy]  ttl=60m  role_id=7c056a71...  staged at ~/.vault-lab/approle/ansible.role_id
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Mint a response-wrapped SecretID (never cached on disk):
+
+    WRAP=$(vault write -f -wrap-ttl=120s -field=wrapping_token \
+             auth/approle/role/terraform/secret-id)
+    VAULT_TOKEN="$WRAP" vault unwrap -field=secret_id
+
+  Then:  ./scripts/verify-phase1.sh
+
+  PASS  a new keypair and a new db/creds written
+  PASS  secret/ssh/deploy  v1 -> v2
+[!] RIGHT NOW Vault holds a private key from v2 and a public key at
+[!] secret/ssh/deploy-pub from v1. Nothing says so. STEP 2 repairs it.
+
+────────────────────────────────────────────────────────────
+  STEP 2 — repair secret/ssh/deploy-pub so there is ONE source of truth again
+────────────────────────────────────────────────────────────
+[*] $ /home/saif/vault-iac-lab/scripts/configure-phase2.sh
+────────────────────────────────────────────────────────────
+  Phase 2 — configure
+────────────────────────────────────────────────────────────
+[*] Preflight
+[=] postgres container already running — skipping the port-15432 check
+[+] operator token present, docker reachable, host port 15432 usable
+[*] Starting PostgreSQL
+[+] postgres ready — published on 127.0.0.1:15432, container port 5432
+[*] Applying vault/postgres-init.sql over the container's local socket
+    psql:<stdin>:36: NOTICE:  role "vault_root" has already been granted membership in role "app_owner" by role "postgres"
+    GRANT ROLE
+    You are now connected to database "appdb" as user "postgres".
+    REVOKE
+    GRANT
+    GRANT
+    REVOKE
+    GRANT
+      rolname   | rolcanlogin | rolcreaterole
+    ------------+-------------+---------------
+     app_owner  | f           | f
+     vault_root | t           | t
+    (2 rows)
+
+[+] app_owner, appdb and vault_root present
+[=] database secrets engine already mounted at database/
+[=] connection database/config/pg-appdb exists  (--reconfigure-db to rewrite)
+[+] role terraform -> pg-appdb  default_ttl=1h  max_ttl=24h
+[*]     read path: database/creds/terraform  (each read mints a new database login)
+[+] secret/ssh/deploy-pub written from secret/ssh/deploy  (SHA256:QtVlf1QeaeDqi1VqDu+uffmFgPRjXejVaHqwx6limyo)
+[*]     a public key is not confidential. It is in Vault so the PAIR has one
+[*]     source of truth — which is what lets Phase 4 rotate both halves at once.
+[+] policy re-applied: tf-policy  (11 paths)
+[+] policy re-applied: ansible-policy  (9 paths)
+[!] tokens minted BEFORE this point still carry the old policy. Phase 2 paths
+[!] only appear in tokens issued from now on — mint a fresh one before testing.
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Run Terraform (each target mints its own single-use SecretID):
+
+    make tf-init
+    make tf-plan
+    make tf-apply
+
+  Then:  ./scripts/verify-phase2.sh
+
+  PASS  deploy-pub rewritten from deploy
+  PASS  the two paths agree again  (SHA256:QtVlf1QeaeDqi1VqDu+uffmFgPRjXejVaHqwx6limyo)
+    Terraform reads the public path, Ansible reads the private one, and
+    playbook.yml PLAY 1 asserts that the agent's key matches the public path.
+
+────────────────────────────────────────────────────────────
+  STEP 3 — push the new PUBLIC key to the host. This REPLACES the container.
+────────────────────────────────────────────────────────────
+    PUBLIC_KEY is an element of docker_container.env. env is ForceNew, so there
+    is no in-place path: the container is destroyed and recreated. What goes
+    with it — python3, the hardened sudoers, the deploy password, the stamp and
+    the SSH HOST KEYS — is listed in docs/phase4-rotation.md section 4.3, and
+    STEP 6 puts every one of them back in a single run.
+
+[*] $ make -C /home/saif/vault-iac-lab --no-print-directory tf-plan
+source ./scripts/tf-approle-env.sh && terraform -chdir=terraform plan -input=false -out=tfplan
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+docker_image.ssh_target: Refreshing state... [id=sha256:8934a228bd467b29ec6862c81a7236c28809d5de210d11e4d58f2e097463aa23lscr.io/linuxserver/openssh-server:10.3_p1-r0-ls233]
+data.vault_kv_secret_v2.deploy_pub: Reading...
+ephemeral.vault_database_secret.app: Opening...
+data.vault_kv_secret_v2.deploy_pub: Read complete after 0s [id=secret/data/ssh/deploy-pub]
+ephemeral.vault_database_secret.app: Opening complete after 0s
+postgresql_schema.deploy: Refreshing state... [id=appdb.deploy]
+docker_container.ssh_target: Refreshing state... [id=b1fc28f75e4cb009be06078bd7326da818810613a42638f62ccd54da0b9c56b2]
+ephemeral.vault_database_secret.app: Closing...
+ephemeral.vault_database_secret.app: Closing complete after 0s
+
+Terraform used the selected providers to generate the following execution plan. Resource actions are indicated with the following
+symbols:
+-/+ destroy and then create replacement
+
+Terraform will perform the following actions:
+
+  # docker_container.ssh_target must be replaced
+-/+ resource "docker_container" "ssh_target" {
+      + bridge                                      = (known after apply)
+      ~ command                                     = [] -> (known after apply)
+      + container_logs                              = (known after apply)
+      - cpu_shares                                  = 0 -> null
+      - dns                                         = [] -> null
+      - dns_opts                                    = [] -> null
+      - dns_search                                  = [] -> null
+      ~ entrypoint                                  = [
+          - "/init",
+        ] -> (known after apply)
+      ~ env                                         = (sensitive value) # forces replacement
+      + exit_code                                   = (known after apply)
+      - group_add                                   = [] -> null
+      ~ id                                          = "b1fc28f75e4cb009be06078bd7326da818810613a42638f62ccd54da0b9c56b2" -> (known after apply)
+      ~ init                                        = false -> (known after apply)
+      ~ ipc_mode                                    = "private" -> (known after apply)
+      ~ log_driver                                  = "local" -> (known after apply)
+      - log_opts                                    = {} -> null
+      - max_retry_count                             = 0 -> null
+      - memory                                      = 0 -> null
+      - memory_swap                                 = 0 -> null
+        name                                        = "vault-lab-ssh-target"
+      ~ network_data                                = [
+          - {
+              - gateway                   = "172.17.0.1"
+              - global_ipv6_prefix_length = 0
+              - ip_address                = "172.17.0.2"
+              - ip_prefix_length          = 16
+              - mac_address               = "fa:20:44:ed:2c:9e"
+              - network_name              = "bridge"
+                # (2 unchanged attributes hidden)
+            },
+        ] -> (known after apply)
+      - privileged                                  = false -> null
+      - publish_all_ports                           = false -> null
+      ~ runtime                                     = "runc" -> (known after apply)
+      ~ security_opts                               = [] -> (known after apply)
+      ~ shm_size                                    = 64 -> (known after apply)
+      + stop_signal                                 = (known after apply)
+      ~ stop_timeout                                = 0 -> (known after apply)
+      - storage_opts                                = {} -> null
+      - sysctls                                     = {} -> null
+      - tmpfs                                       = {} -> null
+      - working_dir                                 = "/" -> null
+        # (22 unchanged attributes hidden)
+
+      ~ healthcheck (known after apply)
+
+      ~ labels (known after apply)
+
+        # (1 unchanged block hidden)
+    }
+
+Plan: 1 to add, 0 to change, 1 to destroy.
+╷
+│ Warning: Deprecated Resource
+│
+│   with data.vault_kv_secret_v2.deploy_pub,
+│   on main.tf line 58, in data "vault_kv_secret_v2" "deploy_pub":
+│   58: data "vault_kv_secret_v2" "deploy_pub" {
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource `vault_kv_secret_v2` instead
+╵
+╷
+│ Warning: Deprecated value used
+│
+│   on main.tf line 67, in locals:
+│   67:   deploy_public_key = trimspace(data.vault_kv_secret_v2.deploy_pub.data["public_key"])
+│
+│   The deprecation originates from data.vault_kv_secret_v2.deploy_pub
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource `vault_kv_secret_v2` instead
+│
+│ (and one more similar warning elsewhere)
+╵
+
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Saved the plan to: tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "tfplan"
+  PASS  terraform plan
+
+    docker_container.ssh_target actions  : delete,create
+    attribute that FORCES the replacement: env
+  PASS  the plan REPLACES the container, which is what a key push must do here
+    PUBLIC_KEY is an element of docker_container.env, and env is ForceNew on
+    kreuzwerker/docker. There is no in-place edit of a container's environment.
+
+[*] $ make -C /home/saif/vault-iac-lab --no-print-directory tf-apply
+source ./scripts/tf-approle-env.sh && terraform -chdir=terraform apply -input=false tfplan
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+docker_container.ssh_target: Destroying... [id=b1fc28f75e4cb009be06078bd7326da818810613a42638f62ccd54da0b9c56b2]
+ephemeral.vault_database_secret.app: Opening...
+ephemeral.vault_database_secret.app: Opening complete after 0s
+ephemeral.vault_database_secret.app: Closing...
+ephemeral.vault_database_secret.app: Closing complete after 0s
+docker_container.ssh_target: Destruction complete after 1s
+docker_container.ssh_target: Creating...
+docker_container.ssh_target: Creation complete after 0s [id=4c4bf53bb798b05149a19bff0b50fd457c21af354da2a91f17c8d9d37c2f0d90]
+╷
+│ Warning: Deprecated value used
+│
+│   on main.tf line 67, in locals:
+│   67:   deploy_public_key = trimspace(data.vault_kv_secret_v2.deploy_pub.data["public_key"])
+│
+│   The deprecation originates from data.vault_kv_secret_v2.deploy_pub
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource `vault_kv_secret_v2` instead
+╵
+
+Apply complete! Resources: 1 added, 0 changed, 1 destroyed.
+
+Outputs:
+
+postgres_schema = "appdb.deploy"
+postgres_schema_owner = "app_owner"
+prove_state_is_clean = "grep -Eio '\"(password|private_key)\"[[:space:]]*:[[:space:]]*\"[^\"]+\"' terraform.tfstate"
+ssh_target_container = "vault-lab-ssh-target"
+ssh_target_endpoint = "deploy@127.0.0.1:2222"
+  PASS  terraform apply
+  PASS  the container was REPLACED  b1fc28f75e4c -> 4c4bf53bb798
+  PASS  sshd on 127.0.0.1:2222 is accepting connections
+
+────────────────────────────────────────────────────────────
+  STEP 4 — revoke the database logins those two walks leaked
+────────────────────────────────────────────────────────────
+    plan and apply are TWO terraform walks, and the ephemeral resource opens a
+    fresh 1h PostgreSQL login on each. Terraform's close does not revoke the
+    lease — threat-model row 19. Two walks, two leaked logins, every time.
+[*] $ make -C /home/saif/vault-iac-lab --no-print-directory tf-clean-leases
+Terraform's ephemeral close does NOT revoke the lease — each walk leaks one.
+vault lease revoke -prefix database/creds/terraform
+All revocation operations queued successfully!
+leftover database logins: 0   (0 is correct)
+  PASS  leases revoked
+
+────────────────────────────────────────────────────────────
+  STEP 5 — the host key, and why this is conditional
+────────────────────────────────────────────────────────────
+    ansible/ansible.cfg connects with StrictHostKeyChecking=accept-new against
+    /home/saif/.vault-lab/known_hosts. accept-new trusts an UNKNOWN key once and
+    REFUSES a CHANGED one — and the refusal is the half that earns its keep.
+
+    the container was replaced, so it generated NEW SSH host keys and the next
+    connection presents a CHANGED key. Without this line the play fails with
+    REMOTE HOST IDENTIFICATION HAS CHANGED, which is ssh being right.
+
+[*] $ ssh-keygen -R "[127.0.0.1]:2222" -f /home/saif/.vault-lab/known_hosts
+  PASS  the stale host key is gone — the next connection re-TOFUs the new one
+    ssh-keygen leaves the previous file as /home/saif/.vault-lab/known_hosts.old. Host PUBLIC
+    keys, so not secret, but delete it when you are done: a stale .old is how
+    you end up debugging a key that no host has offered for a week.
+
+
+────────────────────────────────────────────────────────────
+  STEP 6 — ONE Ansible run repairs everything the replacement destroyed
+────────────────────────────────────────────────────────────
+    python3, the become password from Vault, the hardened sudoers, the stamp.
+    It logs in with the NEW private key, which is the proof the push landed:
+    the old key no longer exists on that host.
+    this is the zero-touch half. No file in this repo changed; the play reads
+    whatever version Vault currently holds, and PLAY 2 probes with it first.
+[*] $ source ./scripts/ansible-approle-env.sh && cd ansible && ansible-playbook playbook.yml
+
+[+] VAULT_LAB_ROLE_ID=7c056a71...  VAULT_LAB_SECRET_ID=<set, single-use, 10m>  role=ansible
+[+] lab ssh-agent pid 24972  (empty — the playbook loads the key from Vault)
+[*]     stop it when you are done:  make ansible-agent-stop
+[*]     ONE playbook run per source. Re-source before the next one.
+[*]     never run ansible-playbook with ANSIBLE_LOG_PATH set while this is exported
+
+PLAY [Phase 3 · PLAY 1 — fetch from Vault (controller only)] *********************************************************************
+
+TASK [Refuse to run without a SecretID and an ssh-agent] *************************************************************************
+ok: [localhost]
+
+TASK [Authenticate to Vault — the ONE AppRole login of this run] *****************************************************************
+changed: [localhost]
+
+TASK [Keep the token, forget the SecretID] ***************************************************************************************
+ok: [localhost]
+
+TASK [Fetch the become password from Vault] **************************************************************************************
+ok: [localhost]
+
+TASK [Fetch the deploy PRIVATE key from Vault] ***********************************************************************************
+ok: [localhost]
+
+TASK [Fetch the deploy PUBLIC key from Vault (not confidential)] *****************************************************************
+ok: [localhost]
+
+TASK [Load the private key into the ssh-agent — stdin only, no file] *************************************************************
+changed: [localhost]
+
+TASK [List the agent's identities — public halves only, safe to print] ***********************************************************
+ok: [localhost]
+
+TASK [The loaded key must match the key Terraform installed on the target] *******************************************************
+ok: [localhost]
+
+TASK [Fetch the PREVIOUS version of the become password] *************************************************************************
+ok: [localhost]
+
+TASK [Publish to PLAY 2 only what PLAY 2 needs] **********************************************************************************
+ok: [localhost]
+
+TASK [What PLAY 1 did, without saying what it fetched] ***************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "vault            : http://127.0.0.1:8200",
+        "approle logins   : 1   (this run, this play, task 2)",
+        "become password  : fetched, 32 chars, never displayed",
+        "password hash    : $6$...  (algorithm prefix only)",
+        "private key      : in ssh-agent for 900s, never written to disk",
+        "public key       : ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGaalSNNnoC6OgQZaa/EEo5pskb5K9lPrW8ettsgxnWV deploy@vault-iac-lab"
+    ]
+}
+
+PLAY [Phase 3 · PLAY 2 — configure the target with the Vault password] ***********************************************************
+
+TASK [Adopt the CURRENT become password from Vault] ******************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Does the CURRENT password open sudo on this host] **************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Bootstrap python3 on the target (the image has none)] **********************************************************************
+changed: [vault-lab-ssh-target]
+
+TASK [Gather facts now that an interpreter exists] *******************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Set the deploy user's password from the hash Vault holds] ******************************************************************
+changed: [vault-lab-ssh-target]
+
+TASK [The host now holds the CURRENT password - switch to it] ********************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Drop sudo's cached timestamp so the new password is really used] ***********************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [Make sudo actually ask for a password] *************************************************************************************
+[WARNING]: Module remote_tmp /root/.ansible/tmp did not exist and was created with a mode of 0700, this may cause issues when running as another user. To avoid this, create the remote_tmp dir with the correct permissions manually
+changed: [vault-lab-ssh-target]
+
+TASK [sudo must now REFUSE to run without a password] ****************************************************************************
+ok: [vault-lab-ssh-target]
+
+TASK [A privileged action that only the Vault password can authorise] ************************************************************
+changed: [vault-lab-ssh-target]
+
+TASK [What PLAY 2 changed] *******************************************************************************************************
+ok: [vault-lab-ssh-target] => {
+    "msg": [
+        "sudoers rewritten : True   (false on a re-run == idempotent)",
+        "sudo -n           : refused, rc=1  <- least privilege is now real",
+        "stamp             : /etc/vault-lab-phase3.stamp written as root",
+        "CAVEAT            : the image re-appends the NOPASSWD line on every",
+        "                    container restart. Re-run this play after `docker restart`."
+    ]
+}
+
+PLAY [Phase 3 · PLAY 3 — revoke, don't wait for expiry] **************************************************************************
+
+TASK [Revoke the Vault token this run minted] ************************************************************************************
+changed: [localhost]
+
+TASK [Drop the deploy key from the lab ssh-agent] ********************************************************************************
+changed: [localhost]
+
+TASK [Nothing survives this play] ************************************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "vault token   : revoked (auth/token/revoke-self)",
+        "ssh-agent     : identities dropped",
+        "secret_id     : already burned by the single login — it was num_uses=1",
+        "on disk       : nothing. Prove it:  ./scripts/verify-phase3.sh"
+    ]
+}
+
+PLAY RECAP ***********************************************************************************************************************
+localhost                  : ok=15   changed=4    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+vault-lab-ssh-target       : ok=11   changed=4    unreachable=0    failed=0    skipped=3    rescued=0    ignored=0
+
+
+  PASS  the play completed — the host now holds what Vault holds
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — AFTER
+────────────────────────────────────────────────────────────
+    secret/ssh/deploy     fingerprint            SHA256:QtVlf1QeaeDqi1VqDu+uffmFgPRjXejVaHqwx6limyo
+    secret/ssh/deploy-pub fingerprint            SHA256:QtVlf1QeaeDqi1VqDu+uffmFgPRjXejVaHqwx6limyo
+    container PUBLIC_KEY  fingerprint            SHA256:QtVlf1QeaeDqi1VqDu+uffmFgPRjXejVaHqwx6limyo
+    stamp deploy_public_key fingerprint          SHA256:QtVlf1QeaeDqi1VqDu+uffmFgPRjXejVaHqwx6limyo
+    secret/ssh/deploy     version                2
+    secret/ssh/deploy-pub version                2
+    secret/db/creds       version                2
+    container id                                 4c4bf53bb798
+
+────────────────────────────────────────────────────────────
+  CHECK 3 - the keypair changed, and it is still ONE source of truth
+────────────────────────────────────────────────────────────
+  PASS  the keypair in Vault CHANGED   SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY  ->  SHA256:QtVlf1QeaeDqi1VqDu+uffmFgPRjXejVaHqwx6limyo
+  PASS  secret/ssh/deploy-pub == the public half of secret/ssh/deploy
+  PASS  the running container's PUBLIC_KEY is that same key — the push ARRIVED
+    this is read back out of docker inspect, not out of the apply's exit code.
+  PASS  the key sshd will accept is the key Vault holds
+  PASS  the stamp PLAY 2 rewrote names this key — the play saw the rotation
+
+
+────────────────────────────────────────────────────────────
+  CHECK 4 - the container was REPLACED, and that is a PASS here
+────────────────────────────────────────────────────────────
+    On the become path, CHECK 7 FAILS if StartedAt moved: a start resets the
+    deploy password, so a before/after table that straddles one is measuring
+    the start. On the key path a replacement is the DELIVERY MECHANISM, so
+    the same observation gets the opposite verdict. The field that tells the
+    two apart is the container ID: a restart keeps it, a replacement does not.
+
+      before id : b1fc28f75e4c
+      after  id : 4c4bf53bb798
+  PASS  replaced, as the plan said it would be
+  PASS  known_hosts was reset BECAUSE a replacement was observed, not on a schedule
+
+
+────────────────────────────────────────────────────────────
+  CHECK 5 - secret/db/creds came along, because it had no choice
+────────────────────────────────────────────────────────────
+    configure.sh --rotate writes both paths in one call and offers no flag to
+    do only one. That is a property of this repo, not of Vault, and the honest
+    handling is to state it and check it rather than to pretend it did not.
+
+      secret/db/creds  v1  ->  v2
+  PASS  a new version exists. Nothing authenticates with it: app_rw is not a
+    PostgreSQL role, and terraform/main.tf uses database/creds/terraform,
+    which is dynamic. Its only consumer is terraform/insecure-demo.
+  PASS  no terraform/insecure-demo/terraform.tfstate — no stale copy of the old password on disk
+
+
+────────────────────────────────────────────────────────────
+  CHECK 6 - the become password survived the factory reset
+────────────────────────────────────────────────────────────
+    the replacement reset /etc/shadow to a random 8-character value nobody
+    holds and re-opened passwordless sudo. --keys does not rotate the become
+    password, so Vault's version must be UNCHANGED and the host must be back
+    on it. That is the whole reason the order is keys first, become second.
+
+      secret/ansible/become  v3  ->  v3
+  PASS  the become password was NOT rotated by this run, as intended
+  PASS  the host is back on the CURRENT become password  shadow=54c10c627ffc239d vault=54c10c627ffc239d
+    one Ansible run delivered the new key AND restored the password. Neither
+    value appears in this repo or in this output.
+
+
+────────────────────────────────────────────────────────────
+  CHECK 7 — ZERO TOUCH: the rotation changed no file in this repository
+────────────────────────────────────────────────────────────
+  PASS  git status --porcelain is EMPTY after a full rotation
+    no playbook edited, no inventory edited, no variable re-typed. Ansible
+    reads the value from Vault at run time, so a new credential flows
+    through unchanged code.
+  PASS  phase4-manifest.sha256: every shipped file byte-identical to what was delivered
+
+
+────────────────────────────────────────────────────────────
+  CHECK 8 — the stamp describes THIS container, not a previous one
+────────────────────────────────────────────────────────────
+    /etc/vault-lab-phase3.stamp is written as root by PLAY 2, and CHECK 4 of
+    verify-phase3.sh treats its existence as proof of a privileged write.
+    /etc lives in the container layer and survives a start, so the stamp
+    outlives the state it describes. An artefact proving something happened
+    once is not proof that it is still true.
+
+      stamp configured_at : 2026-12-24T17:21:57Z
+      container StartedAt : 2026-12-24T17:21:41.820648802Z
+  PASS  the stamp was written AFTER this container started — it describes the live state
+
+
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  KEYPAIR ROTATED AND VERIFIED — now run: ./scripts/verify-phase4.sh
+────────────────────────────────────────────────────────────

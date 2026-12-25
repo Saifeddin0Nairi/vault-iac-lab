@@ -188,6 +188,14 @@ The same script runs on a laptop:
 | `phase4.2-verified` | Week 4: a new SSH key, the window, a host left behind | 59 passed |
 | `phase4.3-verified` | Week 4: a named operator, the root token revoked | 60 passed |
 
+## Evidence
+
+[`evidence/`](evidence/README.md) holds one picture for every command of the
+four weeks, taken on the computer that runs the lab, and the screens of the
+report. The full output of each command is next to its picture as text: it was
+compared with every live secret of the lab, and gitleaks reads it before every
+commit.
+
 ## Security decisions and trade-offs
 
 This is a portfolio lab. Every one of the following is a real limitation of

@@ -1,0 +1,5 @@
+$ make tf-clean-leases
+Terraform's ephemeral close does NOT revoke the lease — each walk leaks one.
+vault lease revoke -prefix database/creds/terraform
+All revocation operations queued successfully!
+leftover database logins: 0   (0 is correct)

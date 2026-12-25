@@ -1,0 +1,101 @@
+$ make verify4
+./scripts/verify-phase4.sh
+────────────────────────────────────────────────────────────
+  Phase 4 — verification
+────────────────────────────────────────────────────────────
+[*] Minting a single-use SecretID and a 60m token for the ansible role
+[+] ansible token hvs.CAES...
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — the become password has been rotated, and the target took it
+────────────────────────────────────────────────────────────
+    secret/ansible/become version : 3
+  PASS  the secret has been rotated at least once (v3)
+    previous version v2   : readable — the rotation window is OPEN
+    vault password_hash sha256[0:16] : 54c10c627ffc239d
+    target /etc/shadow  sha256[0:16] : 54c10c627ffc239d
+  PASS  the host holds exactly the hash Vault holds — the rotation reached the consumer
+    nothing in this repo carries either value. The play read it at run time.
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — the proof is FRESH — the stamp describes THIS container
+────────────────────────────────────────────────────────────
+    /etc/vault-lab-phase3.stamp is written as root by PLAY 2, and CHECK 4 of
+    verify-phase3.sh treats its existence as proof that a privileged write
+    happened. /etc lives in the container layer and survives a start, so the
+    stamp outlives the state it describes. An artefact proving something
+    happened ONCE is not proof that it is still true — so bound it by time.
+
+    stamp configured_at : 2026-12-24T17:19:49Z
+    container StartedAt : 2026-12-24T17:15:27.932642279Z
+
+    StartedAt, not RestartCount. A daemon-level restart — Docker Desktop or
+    WSL coming back, with restart=unless-stopped bringing the container up —
+    leaves RestartCount at 0 while StartedAt moves. Checking RestartCount
+    would report no drift through exactly the event that caused the drift.
+  PASS  the stamp was written AFTER this container started — it describes the live state
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — the CONSUMER rewrites its own credential  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    ansible-policy grants read on secret/data/ansible/become and nothing else.
+    Phase 3 proved that TERRAFORM cannot read it. This proves that ANSIBLE
+    cannot write it: a compromised playbook run cannot set a password it chose
+    itself, and cannot lock the operator out of every host it reaches.
+    Provisioning a credential and consuming one are different privileges, and
+    after a rotation that distinction is exactly what still has to hold.
+
+    ansible token capabilities on secret/data/ansible/become : read
+    Error writing data to secret/data/ansible/become: Error making API request.
+
+    URL: PUT http://127.0.0.1:8200/v1/secret/data/ansible/become
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+    exit code: 2
+  PASS  denied with 403 permission denied — read is enough to USE a credential;
+    write would be enough to OWN the host. The policy grants only the first.
+    the same denial in the other direction:  make ansible-deny
+
+────────────────────────────────────────────────────────────
+  Capabilities, from the consumer's own point of view
+────────────────────────────────────────────────────────────
+    ans -> secret/data/ansible/become         : read
+    ans -> secret/metadata/ansible/become     : read
+    ans -> secret/destroy/ansible/become      : deny
+
+    read on the data path, read on the metadata path so a consumer can SEE that
+    a rotation happened without being handed the credential, and deny on destroy:
+    closing a rotation window is the operator's decision, not the consumer's.
+
+────────────────────────────────────────────────────────────
+  Audit trail — the rotation itself
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:17:38.130616127Z","op":"create","policies":["root"]}
+    {"time":"2026-12-24T17:18:21.470264557Z","op":"update","policies":["root"]}
+    {"time":"2026-12-24T17:19:40.347358485Z","op":"update","policies":["root"]}
+
+    one line per SUCCESSFUL rotation, and the policies field says WHO. The
+    operator writes this path; ansible-policy never appears on a create or
+    an update that went through.
+
+    A DENIED write is excluded here on purpose and shows up in the next
+    block instead. Read the two as a pair: this one answers what HAPPENED,
+    that one answers what was ATTEMPTED. A query that mixes them reports a
+    refused write as a rotation, which is how you end up believing a
+    credential changed when it did not.
+
+────────────────────────────────────────────────────────────
+  Audit trail — the denial CHECK 3 just produced
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:19:59.180169079Z","path":"secret/data/ansible/become","op":"update","policies":["ansible-policy","default"],"error":"1 error occurred:\n\t* permission denied\n\n"}
+
+    that JSON line is your SIEM rule. Values are HMAC-SHA256 with a per-cluster
+    salt, so this log proves ACCESS and never CONTENT — it can tell you the
+    become path was written at that instant by a token carrying those policies,
+    and it cannot tell you one character of what was written.
+
+────────────────────────────────────────────────────────────
+  PHASE 4.1 VERIFIED — rotated, delivered, fresh, and the consumer still cannot write
+────────────────────────────────────────────────────────────

@@ -1,0 +1,111 @@
+$ make verify3
+./scripts/verify-phase3.sh
+────────────────────────────────────────────────────────────
+  Phase 3 — verification
+────────────────────────────────────────────────────────────
+[*] Minting single-use SecretIDs and 60m tokens for both roles
+[+] ansible token hvs.CAES...   terraform token hvs.CAES...
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — ansible reads its own become password
+────────────────────────────────────────────────────────────
+    username      : deploy
+    password      : 32 chars, read OK, deliberately not printed
+    password_hash : $6$...  (algorithm prefix only)
+    version       : 2
+  PASS  ansible can read secret/ansible/become and the record is well formed
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — terraform reads the BECOME PASSWORD  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Error reading secret/data/ansible/become: Error making API request.
+
+    URL: GET http://127.0.0.1:8200/v1/secret/data/ansible/become
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+    exit code: 2
+  PASS  denied with 403 permission denied — the become password is Ansible's alone
+    the same denial through Ansible:  make ansible-deny
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — /etc/shadow on the target holds the hash Vault holds
+────────────────────────────────────────────────────────────
+    shadow field : $6$...  (106 chars)
+  PASS  the hash on the host is byte-identical to secret/ansible/become.password_hash
+    which means Ansible — not the operator, not docker env — set that password
+
+────────────────────────────────────────────────────────────
+  CHECK 4 — sudo on the target refuses to run without a password
+────────────────────────────────────────────────────────────
+    sudo: a password is required
+    exit code: 1
+  PASS  sudo answered 'a password is required' — the NOPASSWD rule is gone
+
+    $ docker exec vault-lab-ssh-target grep -c 'NOPASSWD' /etc/sudoers
+    NOPASSWD rules for deploy: 0   (0 is correct)
+  PASS  /etc/vault-lab-phase3.stamp exists — a privileged write happened, authorised by the Vault password
+      become_password_source = vault kv get secret/ansible/become
+      vault_policy           = ansible-policy
+      approle                = ansible
+      deploy_public_key      = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC8PQ0y/Ee0BqLtsqT7FtvTl4g2T9Z62aY/wB+qxiX4a deploy@vault-iac-lab
+      configured_at          = 2026-12-24T17:18:29Z
+
+────────────────────────────────────────────────────────────
+  CHECK 5 — the deploy key authenticates from memory, and is nowhere on disk
+────────────────────────────────────────────────────────────
+  PASS  no OpenSSH private key in the repo, ~/.ansible or ~/.vault-lab
+    key loaded into a throwaway agent with a 60s lifetime — no file was created
+  PASS  ssh logged in as deploy using a key that exists only in agent memory
+    agent killed — the only copy of the private key outside Vault is gone
+
+────────────────────────────────────────────────────────────
+  CHECK 6 — no Ansible artefact on this machine holds the secret
+────────────────────────────────────────────────────────────
+  PASS  the live become password appears in NO file under the repo or ~/.ansible
+  PASS  no *.retry file anywhere in the repo
+  PASS  no ansible*.log in the repo
+  PASS  no on-disk fact cache (fact_caching = memory)
+  PASS  no AnsiballZ payload left in ~/.ansible/tmp (pipelining = true)
+[!] 1 ControlMaster socket(s) in ~/.ansible/cp — an authenticated channel is still open
+    they expire in ControlPersist seconds (10s per ansible/ansible.cfg). Re-run to confirm.
+  PASS  ansible/ansible.cfg still sets pipelining, fact_caching and retry_files
+  PASS  ansible/ansible.cfg does not set log_path
+  PASS  ANSIBLE_LOG_PATH is not set in the environment
+
+────────────────────────────────────────────────────────────
+  Capabilities, from each token's own point of view
+────────────────────────────────────────────────────────────
+    ans -> secret/data/ansible/become         : read
+    tf  -> secret/data/ansible/become         : deny
+    ans -> secret/data/ssh/deploy             : read
+    ans -> database/creds/terraform           : deny
+
+    read on the become path for ansible, deny for terraform, and no create/update for either.
+
+────────────────────────────────────────────────────────────
+  Audit trail — how many times did Ansible authenticate?
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:15:51.853289793Z","policies":["ansible-policy","default"]}
+    {"time":"2026-12-24T17:17:47.395513385Z","policies":["ansible-policy","default"]}
+    {"time":"2026-12-24T17:18:11.756876922Z","policies":["ansible-policy","default"]}
+    {"time":"2026-12-24T17:18:24.991780415Z","policies":["ansible-policy","default"]}
+    {"time":"2026-12-24T17:18:36.797953467Z","policies":["ansible-policy","default"]}
+
+    ONE login per ansible-playbook run. verify-phase1.sh, verify-phase2.sh and
+    this script each mint one of their own, and make ansible-run sources the
+    helper again inside the recipe - so correlate by time with what you ran.
+    Two within a second of each other from a SINGLE play is the real warning
+    sign: a Vault lookup is being re-evaluated. See docs section 5.
+
+────────────────────────────────────────────────────────────
+  Audit trail — the denial CHECK 2 just produced
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:18:37.254486045Z","path":"secret/data/ansible/become","policies":["default","tf-policy"],"error":"1 error occurred:\n\t* permission denied\n\n"}
+
+    that JSON line is your SIEM rule: a machine identity reaching outside its scope.
+
+────────────────────────────────────────────────────────────
+  PHASE 3 VERIFIED — sudo password from Vault, key never on disk, terraform still denied
+────────────────────────────────────────────────────────────

@@ -1,0 +1,32 @@
+$ make configure
+./scripts/configure.sh
+────────────────────────────────────────────────────────────
+  Phase 1 — configure
+────────────────────────────────────────────────────────────
+[=] cannot LIST audit devices - this token has no sudo on sys/audit
+[*]     That is the Phase 4.3 design, not a fault. Enabling an audit device is
+[*]     a one-time ROOT action, and sudo on sys/audit would also carry
+[*]     'delete sys/audit/file' - the capability to turn the trail off.
+[*]     Measured on this build:  ./scripts/configure-operator.sh --probe-audit
+[+] audit device is LIVE - a request made just now appeared in /vault/logs/audit.log
+[*]     that is stronger than 'vault audit list' would have told you: it proves
+[*]     the device is writing, not merely mounted.
+[=] KV v2 already mounted at secret/
+[=] secret/db/creds exists at version 3  (--rotate to add a version)
+[=] secret/ssh/deploy exists at version 3, fingerprint SHA256:fEFL3/Ucjj2igCcw+frhcd3gQBVOBVUJRPBokbZypBM
+[+] policy applied: tf-policy  (11 paths)
+[+] policy applied: ansible-policy  (9 paths)
+[=] approle auth method already enabled
+[+] role 'terraform' -> [tf-policy]  ttl=60m  role_id=9424fb0a...  staged at ~/.vault-lab/approle/terraform.role_id
+[+] role 'ansible' -> [ansible-policy]  ttl=60m  role_id=7c056a71...  staged at ~/.vault-lab/approle/ansible.role_id
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Mint a response-wrapped SecretID (never cached on disk):
+
+    WRAP=$(vault write -f -wrap-ttl=120s -field=wrapping_token \
+             auth/approle/role/terraform/secret-id)
+    VAULT_TOKEN="$WRAP" vault unwrap -field=secret_id
+
+  Then:  ./scripts/verify-phase1.sh

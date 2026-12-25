@@ -1,0 +1,68 @@
+$ ./scripts/incident-response.sh kv-version-probe
+
+────────────────────────────────────────────────────────────
+  MEASUREMENT - is a ?version=N read distinguishable in the audit log?
+────────────────────────────────────────────────────────────
+    PATH CHOSEN ON PURPOSE: secret/ssh/deploy-pub holds a PUBLIC key and nothing else, so
+    this measurement never puts a private value on a pipe. Current v3;
+    reading v2.
+
+    the command that produces the read:
+        vault kv get -version=2 -field=public_key secret/ssh/deploy-pub
+
+    the jq that looks for it, on BOTH record types - a query parameter, if
+    it is recorded at all, is recorded on the request:
+        audit_tail 200 | jq -c 'select(.request.path=="secret/data/ssh/deploy-pub")
+                                | {type, op:.request.operation, data:.request.data}'
+
+    {"type":"request","op":"read","data":null}
+    {"type":"response","op":"read","data":null}
+    {"type":"request","op":"read","data":null}
+    {"type":"response","op":"read","data":null}
+    {"type":"request","op":"read","data":{"version":"hmac-sha256:aa3aeb066e08fd757340e9691f696be9a9296db25b62744d6e6c5eb98e5a2ada"}}
+    {"type":"response","op":"read","data":{"version":"hmac-sha256:aa3aeb066e08fd757340e9691f696be9a9296db25b62744d6e6c5eb98e5a2ada"}}
+
+
+────────────────────────────────────────────────────────────
+  READ THE .data FIELD ABOVE. There are exactly three answers.
+────────────────────────────────────────────────────────────
+    (a) data is null, or has no "version" key
+        The version is NOT in the log. `.request.path` is identical for a
+        read of v1 and a read of v9.
+
+        WHAT THAT COSTS, plainly: "nobody was still reading the retired
+        credential" is NOT a claim this lab can make RETROSPECTIVELY. It
+        can only be made PROSPECTIVELY, by measuring consumers BEFORE the
+        destroy - which is exactly what `make close-window` does and
+        exactly why it refuses without --yes. The measurement is the
+        control precisely because the log is not one.
+
+    (b) data.version is a long "hmac-sha256:..." string
+        It IS recorded, and it is HMAC'd like every other value.
+
+        For a 32-character password that is real protection. For a KV
+        VERSION NUMBER it is not: the candidate space is 1..N, about ten
+        values, so anything that can compute the HMAC of a candidate can
+        recover which version was read by enumeration. The thing that can
+        compute it is sys/audit-hash/<device>, and operator-policy
+        DENIES that path for this exact reason - see the DELIBERATELY
+        ABSENT block in vault/operator-policy.hcl. Low-entropy fields do
+        not get confidentiality from a keyed hash; they get it from not
+        letting anyone query the oracle.
+
+    (c) data.version is the plain number
+        Then the question IS answerable after the fact, on this build:
+        filter the reads by .request.data.version and see whether any
+        landed on N-1 after the rotation.
+
+    WHAT WOULD ANSWER IT PROPERLY, and whether it is available here:
+      - Vault Enterprise can be configured to log request DATA unhashed
+        per audit device (hmac_accessor / non-hmac keys). NOT available
+        on this build without changing the audit device, which is a
+        sudo-protected root action, and unhashing request data trades
+        away the property that makes the log safe to keep.
+      - The real answer at scale is not the log at all: it is a
+        per-consumer version record - each host reporting which version
+        it holds - so the question is answered by INVENTORY rather than
+        by archaeology. common.sh :: become_consumer_hosts is the
+        one-host version of that idea.

@@ -1,0 +1,48 @@
+$ make close-window-yes
+./scripts/rotate-and-verify.sh --close-window --yes
+────────────────────────────────────────────────────────────
+  Phase 4.2 — close the rotation window   (secret/ansible/become)
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+
+────────────────────────────────────────────────────────────
+  STEP 1 — what is actually open
+────────────────────────────────────────────────────────────
+    current version : v3
+    version v2  : false  (destroyed?)
+[!] v2 is READABLE. Anyone holding read on secret/data/ansible/become can
+[!] fetch it with: vault kv get -version=2 secret/ansible/become
+[!] That is threat-model row 31, and it is what this command exists to end.
+
+────────────────────────────────────────────────────────────
+  STEP 2 — MEASURE every consumer. Not ask. Not assume.
+────────────────────────────────────────────────────────────
+    destroy is irreversible, and a consumer still on v2 when v2 goes
+    away is stranded with no automated way back — ./scripts/strand-demo.sh
+    demonstrates exactly that failure on purpose.
+
+    vault password_hash sha256[0:16] : 54c10c627ffc239d
+
+    CONSUMER                     shadow sha256[0:16] VERDICT
+    ---------------------------- ------------------ -------
+    vault-lab-ssh-target         54c10c627ffc239d   on N
+
+    1 consumer(s): 1 on N, 0 behind, 0 uninspectable
+
+  PASS  every consumer is proven to be on v3 — the window can be closed
+
+────────────────────────────────────────────────────────────
+  STEP 3 — destroy v2
+────────────────────────────────────────────────────────────
+[*] $ vault kv destroy -versions=2 secret/ansible/become
+Success! Data written to: secret/destroy/ansible/become
+  PASS  v2 is destroyed — the rotation window is CLOSED
+    the ciphertext is gone. vault kv undelete cannot bring a DESTROYED
+    version back; that only works on a soft delete.
+
+    what this changes for the next rotation: until the next one runs, PLAY 1's
+    'Fetch the PREVIOUS version' task returns nothing, phase3_prev_password is
+    empty, and a host that misses the next rotation has no fallback at all.
+    That is correct. It is also why the play's fail task names the out-of-band
+    recovery instead of printing a stack trace.

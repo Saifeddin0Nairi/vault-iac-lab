@@ -1,0 +1,25 @@
+$ make configure
+./scripts/configure.sh
+────────────────────────────────────────────────────────────
+  Phase 1 — configure
+────────────────────────────────────────────────────────────
+[=] audit device file/ already enabled
+[=] KV v2 already mounted at secret/
+[=] secret/db/creds exists at version 1  (--rotate to add a version)
+[=] secret/ssh/deploy exists at version 1, fingerprint SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY
+[+] policy applied: tf-policy  (5 paths)
+[+] policy applied: ansible-policy  (5 paths)
+[=] approle auth method already enabled
+[+] role 'terraform' -> [tf-policy]  ttl=60m  role_id=9424fb0a...  staged at ~/.vault-lab/approle/terraform.role_id
+[+] role 'ansible' -> [ansible-policy]  ttl=60m  role_id=7c056a71...  staged at ~/.vault-lab/approle/ansible.role_id
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Mint a response-wrapped SecretID (never cached on disk):
+
+    WRAP=$(vault write -f -wrap-ttl=120s -field=wrapping_token \
+             auth/approle/role/terraform/secret-id)
+    VAULT_TOKEN="$WRAP" vault unwrap -field=secret_id
+
+  Then:  ./scripts/verify-phase1.sh

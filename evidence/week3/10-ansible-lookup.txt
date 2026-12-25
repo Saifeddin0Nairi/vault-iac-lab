@@ -1,0 +1,37 @@
+$ make ansible-lookup
+source ./scripts/ansible-approle-env.sh && cd ansible && ansible-playbook playbooks/lookup-variant.yml
+[+] VAULT_LAB_ROLE_ID=7c056a71...  VAULT_LAB_SECRET_ID=<set, single-use, 10m>  role=ansible
+[+] lab ssh-agent pid 15173  (empty — the playbook loads the key from Vault)
+[*]     stop it when you are done:  make ansible-agent-stop
+[*]     ONE playbook run per source. Re-source before the next one.
+[*]     never run ansible-playbook with ANSIBLE_LOG_PATH set while this is exported
+
+PLAY [Phase 3 · lookup-plugin variant] *******************************************************************************************
+
+TASK [Log in once and MATERIALISE the token with set_fact] ***********************************************************************
+ok: [localhost]
+
+TASK [Fetch the become password with the kv2 lookup] *****************************************************************************
+ok: [localhost]
+
+TASK [The same value through the legacy hashi_vault lookup] **********************************************************************
+ok: [localhost]
+
+TASK [Both spellings must return the same value] *********************************************************************************
+ok: [localhost]
+
+TASK [Hand the token back so nothing outlives this play] *************************************************************************
+changed: [localhost]
+
+TASK [Result] ********************************************************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "approle logins : 1  (vault_login lookup, materialised by set_fact)",
+        "kv reads       : 2  (vault_kv2_get lookup + legacy hashi_vault lookup)",
+        "both agree     : yes, 32 chars, never displayed",
+        "token          : revoked"
+    ]
+}
+
+PLAY RECAP ***********************************************************************************************************************
+localhost                  : ok=6    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0

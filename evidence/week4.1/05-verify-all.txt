@@ -1,0 +1,463 @@
+$ make verify-all
+./scripts/verify-all.sh
+────────────────────────────────────────────────────────────
+  vault-iac-lab — full verification
+────────────────────────────────────────────────────────────
+  repo : /home/saif/vault-iac-lab
+  vault: http://127.0.0.1:8200
+  mode : full (A-I)
+
+────────────────────────────────────────────────────────────
+  A — toolchain
+────────────────────────────────────────────────────────────
+  PASS  docker present
+  PASS  vault present
+  PASS  jq present
+  PASS  curl present
+  PASS  openssl present
+  PASS  ssh-keygen present
+  PASS  git present
+  PASS  tar present
+  PASS  docker compose v2 present  (5.7.0)
+        vault CLI v2.0.4
+  PASS  terraform 1.15.8  (>= 1.11 required)
+  PASS  ansible-core 2.21.2  (>= 2.17 required by community.hashi_vault 7.x)
+  PASS  hvac 2.4.0 importable by ansible's interpreter  (>= 1.2.1 required)
+  PASS  collection community.hashi_vault installed  (7.1.0)
+  PASS  shellcheck present (optional)
+  PASS  gitleaks present (optional)
+  PASS  pre-commit present (optional)
+
+────────────────────────────────────────────────────────────
+  B — repo integrity
+────────────────────────────────────────────────────────────
+  PASS  all 47 expected files present
+  PASS  every scripts/*.sh is executable
+  PASS  no CRLF line endings in any code file
+  PASS  bash -n clean on all scripts
+  PASS  shellcheck -x clean on all scripts
+  PASS  no duplicate path blocks in either policy file
+  PASS  tf-policy.hcl extends Phase 1 correctly and still denies the private key
+  PASS  ansible-policy.hcl carries the Phase 3 become paths
+  PASS  tf-policy.hcl still does NOT grant the become password
+  PASS  ansible-playbook --syntax-check clean on all 4 playbooks
+  PASS  ansible/ansible.cfg still sets pipelining, fact_caching, retry_files and no log_path
+  PASS  no committable file carries a literal detect-private-key blacklists
+  PASS  terraform fmt -check clean
+  PASS  provider lock files present in all three root modules
+  PASS  phase4-manifest.sha256: every shipped file byte-identical to what was delivered
+
+────────────────────────────────────────────────────────────
+  C — runtime state
+────────────────────────────────────────────────────────────
+  PASS  docker daemon reachable
+  PASS  vault container running
+  PASS  Vault API answering at http://127.0.0.1:8200
+  PASS  Vault unsealed
+  PASS  operator token valid  policies=[root]
+  PASS  postgres container running and accepting connections
+  PASS  secret/db/creds exists
+  PASS  secret/ssh/deploy exists
+  PASS  secret/ssh/deploy-pub exists
+  PASS  secret/ssh/deploy-pub matches the public half of secret/ssh/deploy
+  PASS  AppRole 'terraform' exists
+  PASS  AppRole 'ansible' exists
+  PASS  database secrets engine mounted at database/
+  PASS  connection database/config/pg-appdb configured
+  PASS  role terraform exists, default_ttl=3600s (1h)
+  PASS  the LIVE tf-policy in Vault carries the Phase 2 paths
+  PASS  vault/.env mode 0600
+
+────────────────────────────────────────────────────────────
+  D — terraform validate
+────────────────────────────────────────────────────────────
+  PASS  terraform validates
+  PASS  terraform/insecure-demo validates
+  PASS  terraform/deny-demo validates
+
+────────────────────────────────────────────────────────────
+  E — PHASE 1
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  Phase 1 — verification
+────────────────────────────────────────────────────────────
+[*] Minting single-use SecretIDs and 60m tokens for both roles
+[+] terraform token hvs.CAES...   ansible token hvs.CAES...
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — terraform reads its OWN secret
+────────────────────────────────────────────────────────────
+    token scope: {"policies":["default","tf-policy"],"ttl":3599,"type":"service"}
+    username: app_rw   (password read OK, deliberately not printed)
+  PASS  terraform can read secret/db/creds
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — ansible reads its OWN secret (without printing it)
+────────────────────────────────────────────────────────────
+    fingerprint: 256 SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY deploy@vault-iac-lab (ED25519)
+  PASS  ansible can read secret/ssh/deploy, key is byte-intact
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — terraform reads the ANSIBLE path  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Error reading secret/data/ssh/deploy: Error making API request.
+
+    URL: GET http://127.0.0.1:8200/v1/secret/data/ssh/deploy
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+    exit code: 2
+  PASS  denied with 403 permission denied — least privilege holds
+
+────────────────────────────────────────────────────────────
+  Capabilities, from each token's own point of view
+────────────────────────────────────────────────────────────
+    tf  -> secret/data/db/creds   : read
+    tf  -> secret/data/ssh/deploy : deny
+    ans -> secret/data/ssh/deploy : read
+    ans -> secret/data/db/creds   : deny
+
+────────────────────────────────────────────────────────────
+  Audit trail — this JSON line is your SIEM detection rule
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:20:15.329320048Z","path":"secret/data/ssh/deploy","policies":["default","tf-policy"],"error":"1 error occurred:\n\t* permission denied\n\n"}
+
+[+] both AppRole tokens revoked
+
+────────────────────────────────────────────────────────────
+  PHASE 1 VERIFIED — both roles scoped, cross-read denied
+────────────────────────────────────────────────────────────
+  PASS  verify-phase1.sh exited 0
+
+────────────────────────────────────────────────────────────
+  F — PHASE 2
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  Phase 2 — verification
+────────────────────────────────────────────────────────────
+[*] Minting single-use SecretIDs and 60m tokens for both roles
+[+] terraform token hvs.CAES...   ansible token hvs.CAES...
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — terraform mints a DYNAMIC postgres login with a 1h lease
+────────────────────────────────────────────────────────────
+    lease_id       : database/creds/terraform/5f99XRR6ehcEXFWQzrZ4wEwJ
+    lease_duration : 3600s
+    username       : v-approle-terrafor-FjBpzuutawdMsV1e92Q7-1798132817   (password read OK, deliberately not printed)
+
+    $ vault list sys/leases/lookup/database/creds/terraform
+      Keys
+      ----
+      5f99XRR6ehcEXFWQzrZ4wEwJ
+  PASS  the lease is in sys/leases — Vault is tracking a credential it will revoke on its own
+
+    $ vault lease lookup database/creds/terraform/5f99XRR6ehcEXFWQzrZ4wEwJ
+      issue_time      2026-12-24T17:20:17.162956643Z
+      renewable       true
+      ttl             1h
+
+    pg_roles       : v-approle-terrafor-FjBpzuutawdMsV1e92Q7-1798132817 valid_until=2026-12-24 18:20:22+00
+  PASS  the role exists in PostgreSQL and carries an expiry Vault set
+  PASS  the minted role can open a session — current_user = v-approle-terrafor-FjBpzuutawdMsV1e92Q7-1798132817
+    caveat: this connects to 127.0.0.1 from INSIDE the container, and the
+    official image's pg_hba trusts that (method=trust in the log). It proves
+    the role is usable, not that the password is. Terraform connecting from
+    WSL over the docker bridge hits the scram rule — that is the auth proof.
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — terraform reads the PUBLIC half of the deploy key
+────────────────────────────────────────────────────────────
+    fingerprint: 256 SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY deploy@vault-iac-lab (ED25519)
+  PASS  terraform can read secret/ssh/deploy-pub
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — ansible reads the SAME public key from the SAME path
+────────────────────────────────────────────────────────────
+    fingerprint: 256 SHA256:SuejG4ZF0+OtdGZlEneePFVlG9fkFOkRfjbr/XOnLLY deploy@vault-iac-lab (ED25519)
+  PASS  ansible can read secret/ssh/deploy-pub
+    one path, one source of truth. Phase 4 rewrites it once and both sides follow.
+
+────────────────────────────────────────────────────────────
+  CHECK 4 — terraform reads the PRIVATE key  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Error reading secret/data/ssh/deploy: Error making API request.
+
+    URL: GET http://127.0.0.1:8200/v1/secret/data/ssh/deploy
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+    exit code: 2
+  PASS  denied with 403 permission denied — splitting the keypair holds
+    the same denial through Terraform:  terraform -chdir=terraform/deny-demo plan
+
+────────────────────────────────────────────────────────────
+  CHECK 5 — what each terraform.tfstate actually contains
+────────────────────────────────────────────────────────────
+  PASS  terraform/terraform.tfstate holds no password or private_key field
+[!] terraform/insecure-demo/terraform.tfstate not found — run 'make tf-insecure' to see the contrast (CHECK 5b skipped)
+
+────────────────────────────────────────────────────────────
+  Capabilities, from each token's own point of view
+────────────────────────────────────────────────────────────
+    tf  -> database/creds/terraform         : read
+    tf  -> secret/data/ssh/deploy-pub       : read
+    tf  -> secret/data/ssh/deploy           : deny
+    ans -> secret/data/ssh/deploy-pub       : read
+    ans -> database/creds/terraform         : deny
+
+────────────────────────────────────────────────────────────
+  Audit trail — dynamic credential issued, then revoked
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:18:55.953262299Z","path":"database/creds/terraform","policies":["default","tf-policy"],"lease":"database/creds/terraform/CsvdmH768ekuxnvmRmgHzZ6J","ttl":null}
+    {"time":"2026-12-24T17:18:57.745131873Z","path":"sys/leases/revoke/database/creds/terraform/CsvdmH768ekuxnvmRmgHzZ6J","policies":["root"],"lease":null,"ttl":null}
+    {"time":"2026-12-24T17:20:17.164344529Z","path":"database/creds/terraform","policies":["default","tf-policy"],"lease":"database/creds/terraform/5f99XRR6ehcEXFWQzrZ4wEwJ","ttl":null}
+
+    the credential Terraform used never appears in this log, only its lease.
+    Values are HMAC-SHA256'd with a per-cluster salt; the metadata is the point.
+
+────────────────────────────────────────────────────────────
+  PostgreSQL log — a second, independent witness
+────────────────────────────────────────────────────────────
+    vault-lab-postgres  | 2026-12-24 17:18:56.589 UTC [353] LOG:  connection authorized: user=v-approle-terrafor-VLL7Q66EhFfX35YoWqO4-1798132735 database=appdb application_name=psql
+    vault-lab-postgres  | 2026-12-24 17:20:17.756 UTC [442] LOG:  connection authenticated: user="v-approle-terrafor-FjBpzuutawdMsV1e92Q7-1798132817" method=trust (/var/lib/postgresql/data/pg_hba.conf:119)
+    vault-lab-postgres  | 2026-12-24 17:20:17.756 UTC [442] LOG:  connection authorized: user=v-approle-terrafor-FjBpzuutawdMsV1e92Q7-1798132817 database=appdb application_name=psql
+    empty until a terraform apply has run — Vault and Terraform cannot forge this.
+
+────────────────────────────────────────────────────────────
+  PHASE 2 VERIFIED — dynamic credential leased and revoked, private key still denied
+────────────────────────────────────────────────────────────
+  PASS  verify-phase2.sh exited 0
+
+────────────────────────────────────────────────────────────
+  G — git hygiene
+────────────────────────────────────────────────────────────
+  PASS  no key material, state file or .env is tracked by git
+  PASS  pre-commit hook installed
+  PASS  gitleaks: no secret anywhere in the git history
+  PASS  working tree clean
+
+────────────────────────────────────────────────────────────
+  H — PHASE 3
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  Phase 3 — verification
+────────────────────────────────────────────────────────────
+[*] Minting single-use SecretIDs and 60m tokens for both roles
+[+] ansible token hvs.CAES...   terraform token hvs.CAES...
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — ansible reads its own become password
+────────────────────────────────────────────────────────────
+    username      : deploy
+    password      : 32 chars, read OK, deliberately not printed
+    password_hash : $6$...  (algorithm prefix only)
+    version       : 3
+  PASS  ansible can read secret/ansible/become and the record is well formed
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — terraform reads the BECOME PASSWORD  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Error reading secret/data/ansible/become: Error making API request.
+
+    URL: GET http://127.0.0.1:8200/v1/secret/data/ansible/become
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+    exit code: 2
+  PASS  denied with 403 permission denied — the become password is Ansible's alone
+    the same denial through Ansible:  make ansible-deny
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — /etc/shadow on the target holds the hash Vault holds
+────────────────────────────────────────────────────────────
+    shadow field : $6$...  (106 chars)
+  PASS  the hash on the host is byte-identical to secret/ansible/become.password_hash
+    which means Ansible — not the operator, not docker env — set that password
+
+────────────────────────────────────────────────────────────
+  CHECK 4 — sudo on the target refuses to run without a password
+────────────────────────────────────────────────────────────
+    sudo: a password is required
+    exit code: 1
+  PASS  sudo answered 'a password is required' — the NOPASSWD rule is gone
+
+    $ docker exec vault-lab-ssh-target grep -c 'NOPASSWD' /etc/sudoers
+    NOPASSWD rules for deploy: 0   (0 is correct)
+  PASS  /etc/vault-lab-phase3.stamp exists — a privileged write happened, authorised by the Vault password
+      become_password_source = vault kv get secret/ansible/become
+      vault_policy           = ansible-policy
+      approle                = ansible
+      deploy_public_key      = ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC8PQ0y/Ee0BqLtsqT7FtvTl4g2T9Z62aY/wB+qxiX4a deploy@vault-iac-lab
+      configured_at          = 2026-12-24T17:19:49Z
+
+────────────────────────────────────────────────────────────
+  CHECK 5 — the deploy key authenticates from memory, and is nowhere on disk
+────────────────────────────────────────────────────────────
+  PASS  no OpenSSH private key in the repo, ~/.ansible or ~/.vault-lab
+    key loaded into a throwaway agent with a 60s lifetime — no file was created
+  PASS  ssh logged in as deploy using a key that exists only in agent memory
+    agent killed — the only copy of the private key outside Vault is gone
+
+────────────────────────────────────────────────────────────
+  CHECK 6 — no Ansible artefact on this machine holds the secret
+────────────────────────────────────────────────────────────
+  PASS  the live become password appears in NO file under the repo or ~/.ansible
+  PASS  no *.retry file anywhere in the repo
+  PASS  no ansible*.log in the repo
+  PASS  no on-disk fact cache (fact_caching = memory)
+  PASS  no AnsiballZ payload left in ~/.ansible/tmp (pipelining = true)
+  PASS  no live ControlMaster socket in ~/.ansible/cp
+  PASS  ansible/ansible.cfg still sets pipelining, fact_caching and retry_files
+  PASS  ansible/ansible.cfg does not set log_path
+  PASS  ANSIBLE_LOG_PATH is not set in the environment
+
+────────────────────────────────────────────────────────────
+  Capabilities, from each token's own point of view
+────────────────────────────────────────────────────────────
+    ans -> secret/data/ansible/become         : read
+    tf  -> secret/data/ansible/become         : deny
+    ans -> secret/data/ssh/deploy             : read
+    ans -> database/creds/terraform           : deny
+
+    read on the become path for ansible, deny for terraform, and no create/update for either.
+
+────────────────────────────────────────────────────────────
+  Audit trail — how many times did Ansible authenticate?
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:19:42.546752904Z","policies":["ansible-policy","default"]}
+    {"time":"2026-12-24T17:19:58.350008645Z","policies":["ansible-policy","default"]}
+    {"time":"2026-12-24T17:20:14.877095176Z","policies":["ansible-policy","default"]}
+    {"time":"2026-12-24T17:20:17.06652151Z","policies":["ansible-policy","default"]}
+    {"time":"2026-12-24T17:20:23.129717119Z","policies":["ansible-policy","default"]}
+
+    ONE login per ansible-playbook run. verify-phase1.sh, verify-phase2.sh and
+    this script each mint one of their own, and make ansible-run sources the
+    helper again inside the recipe - so correlate by time with what you ran.
+    Two within a second of each other from a SINGLE play is the real warning
+    sign: a Vault lookup is being re-evaluated. See docs section 5.
+
+────────────────────────────────────────────────────────────
+  Audit trail — the denial CHECK 2 just produced
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:20:23.624377579Z","path":"secret/data/ansible/become","policies":["default","tf-policy"],"error":"1 error occurred:\n\t* permission denied\n\n"}
+
+    that JSON line is your SIEM rule: a machine identity reaching outside its scope.
+
+────────────────────────────────────────────────────────────
+  PHASE 3 VERIFIED — sudo password from Vault, key never on disk, terraform still denied
+────────────────────────────────────────────────────────────
+  PASS  verify-phase3.sh exited 0
+
+────────────────────────────────────────────────────────────
+  I — PHASE 4
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  Phase 4 — verification
+────────────────────────────────────────────────────────────
+[*] Minting a single-use SecretID and a 60m token for the ansible role
+[+] ansible token hvs.CAES...
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — the become password has been rotated, and the target took it
+────────────────────────────────────────────────────────────
+    secret/ansible/become version : 3
+  PASS  the secret has been rotated at least once (v3)
+    previous version v2   : readable — the rotation window is OPEN
+    vault password_hash sha256[0:16] : 54c10c627ffc239d
+    target /etc/shadow  sha256[0:16] : 54c10c627ffc239d
+  PASS  the host holds exactly the hash Vault holds — the rotation reached the consumer
+    nothing in this repo carries either value. The play read it at run time.
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — the proof is FRESH — the stamp describes THIS container
+────────────────────────────────────────────────────────────
+    /etc/vault-lab-phase3.stamp is written as root by PLAY 2, and CHECK 4 of
+    verify-phase3.sh treats its existence as proof that a privileged write
+    happened. /etc lives in the container layer and survives a start, so the
+    stamp outlives the state it describes. An artefact proving something
+    happened ONCE is not proof that it is still true — so bound it by time.
+
+    stamp configured_at : 2026-12-24T17:19:49Z
+    container StartedAt : 2026-12-24T17:15:27.932642279Z
+
+    StartedAt, not RestartCount. A daemon-level restart — Docker Desktop or
+    WSL coming back, with restart=unless-stopped bringing the container up —
+    leaves RestartCount at 0 while StartedAt moves. Checking RestartCount
+    would report no drift through exactly the event that caused the drift.
+  PASS  the stamp was written AFTER this container started — it describes the live state
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — the CONSUMER rewrites its own credential  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    ansible-policy grants read on secret/data/ansible/become and nothing else.
+    Phase 3 proved that TERRAFORM cannot read it. This proves that ANSIBLE
+    cannot write it: a compromised playbook run cannot set a password it chose
+    itself, and cannot lock the operator out of every host it reaches.
+    Provisioning a credential and consuming one are different privileges, and
+    after a rotation that distinction is exactly what still has to hold.
+
+    ansible token capabilities on secret/data/ansible/become : read
+    Error writing data to secret/data/ansible/become: Error making API request.
+
+    URL: PUT http://127.0.0.1:8200/v1/secret/data/ansible/become
+    Code: 403. Errors:
+
+    * 1 error occurred:
+    	* permission denied
+    exit code: 2
+  PASS  denied with 403 permission denied — read is enough to USE a credential;
+    write would be enough to OWN the host. The policy grants only the first.
+    the same denial in the other direction:  make ansible-deny
+
+────────────────────────────────────────────────────────────
+  Capabilities, from the consumer's own point of view
+────────────────────────────────────────────────────────────
+    ans -> secret/data/ansible/become         : read
+    ans -> secret/metadata/ansible/become     : read
+    ans -> secret/destroy/ansible/become      : deny
+
+    read on the data path, read on the metadata path so a consumer can SEE that
+    a rotation happened without being handed the credential, and deny on destroy:
+    closing a rotation window is the operator's decision, not the consumer's.
+
+────────────────────────────────────────────────────────────
+  Audit trail — the rotation itself
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:17:38.130616127Z","op":"create","policies":["root"]}
+    {"time":"2026-12-24T17:18:21.470264557Z","op":"update","policies":["root"]}
+    {"time":"2026-12-24T17:19:40.347358485Z","op":"update","policies":["root"]}
+
+    one line per SUCCESSFUL rotation, and the policies field says WHO. The
+    operator writes this path; ansible-policy never appears on a create or
+    an update that went through.
+
+    A DENIED write is excluded here on purpose and shows up in the next
+    block instead. Read the two as a pair: this one answers what HAPPENED,
+    that one answers what was ATTEMPTED. A query that mixes them reports a
+    refused write as a rotation, which is how you end up believing a
+    credential changed when it did not.
+
+────────────────────────────────────────────────────────────
+  Audit trail — the denial CHECK 3 just produced
+────────────────────────────────────────────────────────────
+    {"time":"2026-12-24T17:20:27.306753598Z","path":"secret/data/ansible/become","op":"update","policies":["ansible-policy","default"],"error":"1 error occurred:\n\t* permission denied\n\n"}
+
+    that JSON line is your SIEM rule. Values are HMAC-SHA256 with a per-cluster
+    salt, so this log proves ACCESS and never CONTENT — it can tell you the
+    become path was written at that instant by a token carrying those policies,
+    and it cannot tell you one character of what was written.
+
+────────────────────────────────────────────────────────────
+  PHASE 4.1 VERIFIED — rotated, delivered, fresh, and the consumer still cannot write
+────────────────────────────────────────────────────────────
+  PASS  verify-phase4.sh exited 0
+
+────────────────────────────────────────────────────────────
+  59 passed   0 failed   0 skipped
+────────────────────────────────────────────────────────────
+────────────────────────────────────────────────────────────
+  EVERYTHING VERIFIED — Phases 1, 2, 3 and 4 are complete
+────────────────────────────────────────────────────────────

@@ -1,0 +1,8 @@
+$ vault audit list
+Error listing audits: Error making API request.
+
+URL: GET http://127.0.0.1:8200/v1/sys/audit
+Code: 403. Errors:
+
+* 1 error occurred:
+	* permission denied

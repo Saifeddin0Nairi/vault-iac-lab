@@ -1,0 +1,22 @@
+$ make ansible-deps
+cd ansible && ansible-galaxy collection install -r requirements.yml
+Starting galaxy collection install process
+Process install dependency map
+|/-\|/-\|/-\|/-\|/-\|/-\|/-\|/-\|/-\|Starting collection install process
+|Downloading https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/community-hashi_vault-7.1.0.tar.gz to /home/saif/.ansible/tmp/ansible-local-137399ajmmmnv/tmpxrh71500/community-hashi_vault-7.1.0-u80uiwo4
+/-\|/-\|/-\|/-\|/-\|Installing 'community.hashi_vault:7.1.0' to '/home/saif/vault-iac-lab/ansible/collections/ansible_collections/community/hashi_vault'
+/-community.hashi_vault:7.1.0 was installed successfully
+cd ansible && ansible-galaxy collection list community.hashi_vault
+
+# /home/saif/vault-iac-lab/ansible/collections/ansible_collections
+Collection            Version
+--------------------- -------
+community.hashi_vault 7.1.0
+
+hvac was NOT installed by the line above — it is a Python library,
+not a Galaxy collection, and it must be importable by the SAME
+interpreter that runs ansible-core:
+    pipx:  readlink -f ~/.local/bin/ansible   ->   pipx inject <that venv> hvac
+    venv:  <venv>/bin/pip install hvac
+If it is missing, the first Vault task fails with:
+    Failed to import the required Python library (hvac) on ...

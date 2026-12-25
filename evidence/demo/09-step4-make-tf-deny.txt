@@ -1,0 +1,41 @@
+$ make tf-deny
+[+] TF_VAR_vault_role_id=9424fb0a...  TF_VAR_vault_secret_id=<set, single-use, 10m>
+[*]     run ONE terraform command, then:  unset TF_VAR_vault_secret_id
+[*]     never run terraform with TF_LOG=DEBUG while this is set — it logs request bodies
+data.vault_kv_secret_v2.private_key: Reading...
+
+Planning failed. Terraform encountered an error while generating this plan.
+
+╷
+│ Warning: Deprecated Resource
+│
+│   with data.vault_kv_secret_v2.private_key,
+│   on main.tf line 70, in data "vault_kv_secret_v2" "private_key":
+│   70: data "vault_kv_secret_v2" "private_key" {
+│
+│ Deprecated. Please use new Ephemeral KVV2 Secret resource
+│ `vault_kv_secret_v2` instead
+╵
+╷
+│ Error: error reading secret "secret/data/ssh/deploy" from Vault: Error making API request.
+│
+│ URL: GET http://127.0.0.1:8200/v1/secret/data/ssh/deploy
+│ Code: 403. Errors:
+│
+│ * 1 error occurred:
+│ 	* permission denied
+│
+│
+│
+│   with data.vault_kv_secret_v2.private_key,
+│   on main.tf line 70, in data "vault_kv_secret_v2" "private_key":
+│   70: data "vault_kv_secret_v2" "private_key" {
+│
+╵
+PASS — plan denied with 403, as designed.
+
+  What to look at
+    Code: 403. Errors:
+    * permission denied
+    PASS — plan denied with 403, as designed.
+  ✔ Vault refuses: Terraform's policy does not contain this path

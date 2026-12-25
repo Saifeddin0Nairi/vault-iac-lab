@@ -1,0 +1,97 @@
+$ make revoke-root-yes
+./scripts/configure-operator.sh --revoke-root --yes
+────────────────────────────────────────────────────────────
+  Phase 4.3 - revoking the bootstrap root token
+────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────
+  0 - this operation needs the ROOT token
+────────────────────────────────────────────────────────────
+[+] current token carries root - correct for this operation
+
+────────────────────────────────────────────────────────────
+  1 - is there a root token to revoke?
+────────────────────────────────────────────────────────────
+[+] /home/saif/.vault-lab/init.json carries a root token hvs.2TFm...
+
+────────────────────────────────────────────────────────────
+  2 - REFUSING unless the operator identity actually works
+────────────────────────────────────────────────────────────
+[+] user 'operator' exists
+    logging in as 'operator' - if this fails, root stays alive
+    operator password for operator (hidden):
+[+] operator token works  policies=[default,operator-policy]
+[+] the operator can reach secret/ansible/become - the policy is live, not just written
+
+────────────────────────────────────────────────────────────
+  3 - what you are about to lose, and what you are NOT
+────────────────────────────────────────────────────────────
+    LOSE: the token in /home/saif/.vault-lab/init.json stops working immediately. Every shell
+          still holding it, and ~/.vault-lab/env.sh if it still has it,
+          start failing with 'permission denied'.
+
+    NOT LOSE: /home/saif/.vault-lab/init.json is EXACTLY as dangerous afterwards. Three of its
+          five shares still reconstruct a root token with
+          'vault operator generate-root'. Revoking root moves the risk from
+          a bearer token to a quorum ceremony. It does not remove it, and a
+          report that says 'root was revoked' without that sentence is
+          overselling. threat-model row 42.
+
+
+────────────────────────────────────────────────────────────
+  4 - revoking
+────────────────────────────────────────────────────────────
+[*] $ vault token revoke <the root token from /home/saif/.vault-lab/init.json>
+[+] revoked
+  PASS  the root token no longer authenticates - measured, not assumed
+
+    Optional hygiene, and it is only hygiene:
+        jq 'del(.root_token)' /home/saif/.vault-lab/init.json > /home/saif/.vault-lab/init.json.new \
+          && mv /home/saif/.vault-lab/init.json.new /home/saif/.vault-lab/init.json && chmod 600 /home/saif/.vault-lab/init.json
+    That removes a revoked - therefore worthless - string. The five shares
+    are what make the file the crown jewels, and they are still in it.
+
+    Now, in this order:
+        source ./scripts/operator-env.sh
+        make verify4          # CHECK 8 should now PASS
+        make verify-all
+
+────────────────────────────────────────────────────────────
+  THE WAY BACK: generating a new root token from 3 of 5 shares
+────────────────────────────────────────────────────────────
+
+  Use this when the operator policy turns out to be short by one path, or
+  the operator password is lost, or anything else needs a capability
+  operator-policy deliberately does not have. It needs no existing token -
+  it needs the QUORUM. That is the whole design.
+
+  Shares live in ~/.vault-lab/init.json .unseal_keys_b64[] (all five, one
+  laptop - threat-model rows 1 and 42; in production they are five people).
+
+    # 1. start the ceremony. Prints a Nonce and a one-time OTP.
+    #    WRITE BOTH DOWN. The OTP is shown once and decodes the result.
+    vault operator generate-root -init
+
+    # 2. supply three shares. Run this THREE times, one share each time,
+    #    pasting the same nonce. It prompts for the key.
+    vault operator generate-root -nonce=<nonce>
+
+    #    The third one prints "Encoded Token".
+
+    # 3. decode it with the OTP from step 1.
+    vault operator generate-root -decode=<encoded token> -otp=<otp>
+
+    # 4. use it, then GIVE IT BACK. A generated root token is the same
+    #    thing you just spent a phase removing.
+    export VAULT_TOKEN=<the decoded token>
+    ...fix whatever needed fixing...
+    ./scripts/configure-operator.sh          # re-apply operator-policy
+    vault token revoke -self
+
+  Abandon a half-finished ceremony with:   vault operator generate-root -cancel
+  Check whether one is in progress with:   vault operator generate-root -status
+
+  This ceremony has not been rehearsed on this build. Confirm the flag
+  names before you need them, while it is not 3am:
+
+    vault operator generate-root -help

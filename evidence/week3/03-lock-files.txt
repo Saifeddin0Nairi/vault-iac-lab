@@ -1,0 +1,1 @@
+$ git diff --exit-code --stat -- '*.terraform.lock.hcl'

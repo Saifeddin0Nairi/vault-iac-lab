@@ -1,0 +1,29 @@
+$ make configure3
+./scripts/configure-phase3.sh
+────────────────────────────────────────────────────────────
+  Phase 3 — configure
+────────────────────────────────────────────────────────────
+[*] Preflight
+[+] operator token present, Vault unsealed, KV v2 mounted
+[=] secret/ansible/become exists at version 4  (--rotate to add a version)
+[+] policy re-applied: tf-policy  (11 paths)
+[+] policy re-applied: ansible-policy  (9 paths)
+[+] the LIVE ansible-policy carries secret/data/ansible/become
+[+] tf-policy does NOT list secret/data/ansible/become — the deny-demo will still deny
+[!] tokens minted BEFORE this point still carry the old policy. Phase 3 paths
+[!] only appear in tokens issued from now on — source ./scripts/ansible-approle-env.sh again.
+[+] target container vault-lab-ssh-target is running on 127.0.0.1:2222
+
+────────────────────────────────────────────────────────────
+  Configured
+────────────────────────────────────────────────────────────
+  Install the Ansible side, once:
+
+    make ansible-deps
+
+  Then run it (the helper mints ONE single-use SecretID per run):
+
+    source ./scripts/ansible-approle-env.sh
+    make ansible-run
+
+  Then:  ./scripts/verify-phase3.sh
