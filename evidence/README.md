@@ -196,3 +196,19 @@ The ten steps of [`tools/demo.sh`](../tools/demo.sh), on the final version.
 | 8 | `./scripts/incident-response.sh --lines 250 denials` | the refused requests are there too, with the one of step 4 | [picture](demo/18-step8-scripts-incident-response-sh-lines-250.png) · [text](demo/18-step8-scripts-incident-response-sh-lines-250.txt) |
 | 9 | `git commit -m add my notes` | the commit is blocked before the token enters the history | [start](demo/19-step9-git-commit-m-add-my-notes-start.png) · [picture](demo/19-step9-git-commit-m-add-my-notes.png) · [text](demo/19-step9-git-commit-m-add-my-notes.txt) |
 | 10 | `make verify-all` | every phase verified again, the refusals included | [start](demo/20-step10-make-verify-all-start.png) · [picture](demo/20-step10-make-verify-all.png) · [text](demo/20-step10-make-verify-all.txt) |
+
+## Bonus: SSH certificates signed by Vault
+
+Version: [`5904baa`](https://github.com/Saifeddin0Nairi/vault-iac-lab/tree/5904baa389a6a07bfb6ccac6791682a3a8c6daa9), on the finished lab. The root token was
+already revoked, so a temporary one was made for the first two commands and revoked right after them. That
+part has no picture, because its output holds secret values.
+
+| | Command | What it shows | Result | Output |
+|---|---|---|---|---|
+| 1 | `make cert-ca` | Vault gets a signing key for SSH, and one role: the user deploy, for five minutes. The only step that needs the root token. | passed | [picture](bonus-ssh-certificates/01-cert-ca.png) · [text](bonus-ssh-certificates/01-cert-ca.txt) |
+| 2 | `make cert-ca` | The same command again. What exists already is kept. | passed | [picture](bonus-ssh-certificates/02-cert-ca-again.png) · [text](bonus-ssh-certificates/02-cert-ca-again.txt) |
+| 3 | `make cert-server` | Terraform makes a second server. It stores no user key, only the public half of Vault's signing key. | passed | [start](bonus-ssh-certificates/03-cert-server-start.png) · [picture](bonus-ssh-certificates/03-cert-server.png) · [text](bonus-ssh-certificates/03-cert-server.txt) |
+| 4 | `make cert-run` | One Ansible run: a new key, Vault's signature, the login, and nothing left behind. | Vault token : revoked | [start](bonus-ssh-certificates/04-cert-run-start.png) · [picture](bonus-ssh-certificates/04-cert-run.png) · [text](bonus-ssh-certificates/04-cert-run.txt) |
+| 5 | `make cert-run` | Another key with another number. The code and the server stayed the same. | Vault token : revoked | [start](bonus-ssh-certificates/05-cert-run-again-start.png) · [picture](bonus-ssh-certificates/05-cert-run-again.png) · [text](bonus-ssh-certificates/05-cert-run-again.txt) |
+| 6 | `make cert-check` | Eight checks. Five of them must be refused, and are. | SSH CERTIFICATES VERIFIED | [start](bonus-ssh-certificates/06-cert-check-start.png) · [picture](bonus-ssh-certificates/06-cert-check.png) · [text](bonus-ssh-certificates/06-cert-check.txt) |
+| 7 | `git diff --exit-code --stat HEAD` | Git shows no changed file. | passed | [picture](bonus-ssh-certificates/07-code-unchanged.png) · [text](bonus-ssh-certificates/07-code-unchanged.txt) |

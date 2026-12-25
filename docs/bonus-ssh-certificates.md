@@ -110,6 +110,9 @@ make cert-down            # remove the second server
 It switches the second server on and off again, so the ten steps before it have
 the same three containers as the report.
 
+Pictures of these commands, from the computer that runs the lab, are in
+[`evidence/`](../evidence/README.md#bonus-ssh-certificates-signed-by-vault).
+
 The operator gets a small extra policy
 ([`vault/ssh-cert-operator.hcl`](../vault/ssh-cert-operator.hcl)): start a run
 and read the signer's public half. `operator-policy` is unchanged, and

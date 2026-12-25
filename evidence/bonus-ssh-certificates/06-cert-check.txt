@@ -1,0 +1,73 @@
+$ make cert-check
+./scripts/verify-ssh-ca.sh
+────────────────────────────────────────────────────────────
+  Bonus — SSH certificates signed by Vault
+────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────
+  CHECK 1 — what is stored on the server
+────────────────────────────────────────────────────────────
+    keys of users       : 0
+    signer it trusts    : SHA256:l7hpE9xNLbTYOPsOV4c8FLVwuWsiCeZWn8sy57L3zPs
+    signer in Vault     : SHA256:l7hpE9xNLbTYOPsOV4c8FLVwuWsiCeZWn8sy57L3zPs
+  PASS  no user key to rotate, and one signer to trust
+
+────────────────────────────────────────────────────────────
+  CHECK 2 — a new key, signed by Vault
+────────────────────────────────────────────────────────────
+    Signing CA: ED25519 SHA256:l7hpE9xNLbTYOPsOV4c8FLVwuWsiCeZWn8sy57L3zPs (using ssh-ed25519)
+    Key ID: "vault-approle-6ffb58c33593ecdf1b5d15d027bfcce519f7df44d47cad85535dfaadfc170be6"
+    Serial: 9809113942152045457
+    Valid: from 2026-12-25T02:36:02 to 2026-12-25T02:41:32
+    Extensions: (none)
+    ssh says            : deploy
+  PASS  logged in as deploy with a key that is a second old
+
+────────────────────────────────────────────────────────────
+  CHECK 3 — the same key without the signature  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    deploy@127.0.0.1: Permission denied (publickey).
+  PASS  refused: the key alone opens nothing
+
+────────────────────────────────────────────────────────────
+  CHECK 4 — a signature that is past its time  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Valid: from 2026-12-25T02:36:02 to 2026-12-25T02:36:33
+    now  : 2026-12-25T02:36:34
+    the server says: Certificate invalid: expired
+    deploy@127.0.0.1: Permission denied (publickey).
+  PASS  refused: it was valid for one second
+
+────────────────────────────────────────────────────────────
+  CHECK 5 — the same key, signed by someone else  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Signing CA: ED25519 SHA256:feApjYwubuwMxdrAvGyt1cOpHUOQ1RVnFR7LGXtTQ7A (using ssh-ed25519)
+    Key ID: "vault-approle-forged"
+    deploy@127.0.0.1: Permission denied (publickey).
+  PASS  refused: the server trusts Vault's signature only
+
+────────────────────────────────────────────────────────────
+  CHECK 6 — asking Vault for more than the role allows  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    user root    for 5m : * root is not a valid value for valid_principals
+    user deploy  for 1h : * ttl is larger than maximum allowed 300
+  PASS  refused twice: the user is deploy and the time is five minutes, whatever the run asks
+
+────────────────────────────────────────────────────────────
+  CHECK 7 — the identity of the run asks for the private key in Vault  (MUST FAIL)
+────────────────────────────────────────────────────────────
+    Code: 403. Errors:
+    * 1 error occurred:
+    	* permission denied
+  PASS  denied with 403: this identity can ask for a signature and reads no secret
+
+────────────────────────────────────────────────────────────
+  CHECK 8 — who was that? From the server's log to Vault's audit log
+────────────────────────────────────────────────────────────
+    server  : 2026-12-25 01:36:32  Accepted publickey for deploy  (serial 9809113942152045457)
+    Vault   : 2026-12-25 01:36:32  signed for deploy, asked by ansible-cert  (serial 8820f928d34de391 in hex)
+  PASS  one number in both logs: every login leads to the run that asked for it
+
+────────────────────────────────────────────────────────────
+  SSH CERTIFICATES VERIFIED — no stored key, five minutes, one signer
+────────────────────────────────────────────────────────────

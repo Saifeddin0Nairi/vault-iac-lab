@@ -1,0 +1,82 @@
+$ make cert-run
+./scripts/cert-run.sh
+[+] one SecretID for 'ansible-cert': works once, for 10 minutes
+[+] an empty ssh-agent for this run only
+
+PLAY [Bonus · PLAY 1 — a new key, and Vault's signature] *************************************************************************
+
+TASK [Authenticate to Vault — the one AppRole login of this run] *****************************************************************
+changed: [localhost]
+
+TASK [Make a key pair inside the ssh-agent] **************************************************************************************
+changed: [localhost]
+
+TASK [Read the public half from the agent] ***************************************************************************************
+ok: [localhost]
+
+TASK [Vault signs it, for one user and five minutes] *****************************************************************************
+changed: [localhost]
+
+TASK [Keep the signature where ssh can find it] **********************************************************************************
+changed: [localhost]
+
+TASK [Read what Vault signed] ****************************************************************************************************
+ok: [localhost]
+
+TASK [What Vault signed] *********************************************************************************************************
+ok: [localhost]
+
+TASK [Show it] *******************************************************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "user       : deploy",
+        "valid      : from 2026-12-25T02:35:57 to 2026-12-25T02:41:27",
+        "number     : 8600388285470945381",
+        "signed by  : SHA256:l7hpE9xNLbTYOPsOV4c8FLVwuWsiCeZWn8sy57L3zPs",
+        "rights     : commands only, no terminal, no forwarding"
+    ]
+}
+
+PLAY [Bonus · PLAY 2 — the server lets the signature in] *************************************************************************
+
+TASK [Write a file on the server, as proof of the run] ***************************************************************************
+changed: [vault-lab-cert-target]
+
+TASK [Ask the server who logged in, and which keys it stores] ********************************************************************
+ok: [vault-lab-cert-target]
+
+TASK [What the server says] ******************************************************************************************************
+ok: [vault-lab-cert-target] => {
+    "msg": [
+        "user        : deploy on vault-lab-cert-target",
+        "stored keys : 0",
+        "last login  : (serial 8600388285470945381) CA ED25519 SHA256:l7hpE9xNLbTYOPsOV4c8FLVwuWsiCeZWn8sy57L3zPs"
+    ]
+}
+
+TASK [The server must have seen the signature of this run] ***********************************************************************
+ok: [vault-lab-cert-target] => {
+    "changed": false,
+    "msg": "the number in the server's log is the number Vault gave"
+}
+
+PLAY [Bonus · PLAY 3 — leave nothing behind] *************************************************************************************
+
+TASK [Give the Vault token back] *************************************************************************************************
+changed: [localhost]
+
+TASK [Drop the key from the agent] ***********************************************************************************************
+changed: [localhost]
+
+TASK [What is left of this run] **************************************************************************************************
+ok: [localhost] => {
+    "msg": [
+        "Vault token : revoked",
+        "private key : gone from the agent. It was never in a file",
+        "signature   : ends by itself after 5 minutes"
+    ]
+}
+
+PLAY RECAP ***********************************************************************************************************************
+localhost                  : ok=11   changed=6    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+vault-lab-cert-target      : ok=4    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0

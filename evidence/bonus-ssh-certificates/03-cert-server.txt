@@ -1,0 +1,128 @@
+$ make cert-server
+./scripts/cert-server.sh
+────────────────────────────────────────────────────────────
+  Bonus — a server that trusts Vault's signature
+────────────────────────────────────────────────────────────
+
+Terraform used the selected providers to generate the following execution plan. Resource actions are indicated with the following
+symbols:
+  + create
+
+Terraform will perform the following actions:
+
+  # docker_container.cert_target will be created
+  + resource "docker_container" "cert_target" {
+      + attach                                      = false
+      + bridge                                      = (known after apply)
+      + command                                     = (known after apply)
+      + container_logs                              = (known after apply)
+      + container_read_refresh_timeout_milliseconds = 15000
+      + entrypoint                                  = (known after apply)
+      + env                                         = [
+          + "PASSWORD_ACCESS=false",
+          + "PGID=1000",
+          + "PUID=1000",
+          + "SUDO_ACCESS=false",
+          + "TZ=Etc/UTC",
+          + "USER_NAME=deploy",
+        ]
+      + exit_code                                   = (known after apply)
+      + hostname                                    = "vault-lab-cert-target"
+      + id                                          = (known after apply)
+      + image                                       = (known after apply)
+      + init                                        = (known after apply)
+      + ipc_mode                                    = (known after apply)
+      + log_driver                                  = (known after apply)
+      + logs                                        = false
+      + memory_reservation                          = 0
+      + must_run                                    = true
+      + name                                        = "vault-lab-cert-target"
+      + network_data                                = (known after apply)
+      + network_mode                                = "bridge"
+      + read_only                                   = false
+      + remove_volumes                              = true
+      + restart                                     = "unless-stopped"
+      + rm                                          = false
+      + runtime                                     = (known after apply)
+      + security_opts                               = (known after apply)
+      + shm_size                                    = (known after apply)
+      + start                                       = true
+      + stdin_open                                  = false
+      + stop_signal                                 = (known after apply)
+      + stop_timeout                                = (known after apply)
+      + tty                                         = false
+      + wait                                        = false
+      + wait_timeout                                = 60
+
+      + healthcheck (known after apply)
+
+      + labels (known after apply)
+
+      + ports {
+          + external = 2223
+          + internal = 2222
+          + ip       = "127.0.0.1"
+          + protocol = "tcp"
+        }
+
+      + upload {
+          + content        = <<-EOT
+                # The server reads this before its own settings, and the first value wins.
+
+                # Whoever holds a key that Vault signed may log in, as the user in the signature.
+                TrustedUserCAKeys /config/sshd/vault-ca.pub
+
+                # Nothing else opens this server: no stored key, no password.
+                AuthorizedKeysFile none
+                PasswordAuthentication no
+                KbdInteractiveAuthentication no
+            EOT
+          + executable     = false
+          + file           = "/config/sshd/sshd_config.d/10-vault-ca.conf"
+            # (4 unchanged attributes hidden)
+        }
+      + upload {
+          + content        = <<-EOT
+                command -v python3 >/dev/null || apk add --no-cache python3
+            EOT
+          + executable     = true
+          + file           = "/custom-cont-init.d/10-python"
+            # (4 unchanged attributes hidden)
+        }
+      + upload {
+          + content        = <<-EOT
+                ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAmvJrxkd78LDq8A7SnJsFX/wGzLjqZxdFliPyidP3h6
+            EOT
+          + executable     = false
+          + file           = "/config/sshd/vault-ca.pub"
+            # (4 unchanged attributes hidden)
+        }
+    }
+
+  # docker_image.ssh will be created
+  + resource "docker_image" "ssh" {
+      + id           = (known after apply)
+      + image_id     = (known after apply)
+      + keep_locally = true
+      + name         = "lscr.io/linuxserver/openssh-server:10.3_p1-r0-ls233"
+      + repo_digest  = (known after apply)
+    }
+
+Plan: 2 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + cert_server = "deploy@127.0.0.1:2223"
+docker_image.ssh: Creating...
+docker_image.ssh: Creation complete after 0s [id=sha256:8934a228bd467b29ec6862c81a7236c28809d5de210d11e4d58f2e097463aa23lscr.io/linuxserver/openssh-server:10.3_p1-r0-ls233]
+docker_container.cert_target: Creating...
+docker_container.cert_target: Creation complete after 0s [id=df69ade5e91a4111c42402a949fde995c7131ae7b2274c9a236f5993f404bd8c]
+
+Apply complete! Resources: 2 added, 0 changed, 0 destroyed.
+
+Outputs:
+
+cert_server = "deploy@127.0.0.1:2223"
+
+[+] vault-lab-cert-target answers on 127.0.0.1:2223
+[*]     keys stored for users : 0
+[*]     trusted signer        : SHA256:l7hpE9xNLbTYOPsOV4c8FLVwuWsiCeZWn8sy57L3zPs

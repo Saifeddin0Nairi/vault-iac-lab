@@ -217,10 +217,10 @@ make cert-check        # the eight checks
 ## Evidence
 
 [`evidence/`](evidence/README.md) holds one picture for every command of the
-four weeks, taken on the computer that runs the lab, and the screens of the
-report. The full output of each command is next to its picture as text: it was
-compared with every live secret of the lab, and gitleaks reads it before every
-commit.
+four weeks and of the SSH certificate bonus, taken on the computer that runs the
+lab, and the screens of the report. The full output of each command is next to
+its picture as text: it was compared with every live secret of the lab, and
+gitleaks reads it before every commit.
 
 ## Security decisions and trade-offs
 

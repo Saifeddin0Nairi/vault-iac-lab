@@ -1,0 +1,13 @@
+$ make cert-ca
+./scripts/configure-ssh-ca.sh
+────────────────────────────────────────────────────────────
+  Bonus — Vault signs SSH keys
+────────────────────────────────────────────────────────────
+[+] SSH secrets engine enabled at ssh-ca/
+[+] signing key made inside Vault. Its private half never leaves
+[*]     public half: SHA256:l7hpE9xNLbTYOPsOV4c8FLVwuWsiCeZWn8sy57L3zPs
+[+] role 'deploy': user deploy only, 5 minutes at most, no terminal, no forwarding
+[+] AppRole 'ansible-cert': asks for a signature, reads no secret, 10 minutes
+[+] the operator may start runs of 'ansible-cert'. operator-policy is unchanged
+
+[*] Next:  make cert-server   then   make cert-run

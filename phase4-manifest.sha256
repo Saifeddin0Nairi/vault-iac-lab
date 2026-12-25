@@ -132,6 +132,8 @@
 #   Makefile gained the bonus targets, cert-ca to cert-down. No other target changed.
 # Amended by hand on 2026-12-25, after the rebuild:
 #   README.md gained the second bonus, and scripts/teardown.sh removes its server.
+# Amended by hand on 2026-12-25, after the rebuild:
+#   README.md names the pictures of the second bonus.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
 056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
@@ -139,7 +141,7 @@
 87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
 e6eb8c7a5fca13240b9ede69244e830390ecbc0f46c0a3803fde24c18469586c  .pre-commit-config.yaml
 978b059108a0f61754ebc8b69c92e3233ccb584a65138fdbb84adf97a82dd8f4  Makefile
-fb532c896fcd24b83aa8dc6f1def33e50ee9d70b32389183cf51463c50d9cea5  README.md
+68581241a67477c5ad94c0dde5598fc5656d37e2dd891a00dde8f3ae30c9007d  README.md
 f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
 433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
 6f0b6581952990d6a786529d81beb809580d570188769a1837960cd3fa3d33de  ansible/playbook.yml
