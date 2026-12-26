@@ -5,6 +5,12 @@
 > First built in August 2026. This repository was rebuilt in December 2026 from
 > the archived phases, so the commit dates are those of the rebuild.
 
+**The internship report** (PDF, 83 pages, in English):
+[`report/Rapport_Summer_internship_2026.pdf`](report/Rapport_Summer_internship_2026.pdf).
+It describes the lab of August 2026. Two of its next steps were built since then:
+[GitHub Actions logs in to Vault with no stored secret](docs/bonus-github-oidc.md),
+and [SSH certificates signed by Vault](docs/bonus-ssh-certificates.md).
+
 Terraform and Ansible get their credentials from HashiCorp Vault at run time,
 and nothing secret is ever written to this repository, to `terraform.tfstate`,
 or to an Ansible log. Every identity is scoped to the paths it actually needs,

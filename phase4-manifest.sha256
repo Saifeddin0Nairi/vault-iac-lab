@@ -134,14 +134,17 @@
 #   README.md gained the second bonus, and scripts/teardown.sh removes its server.
 # Amended by hand on 2026-12-25, after the rebuild:
 #   README.md names the pictures of the second bonus.
+# Amended by hand on 2026-12-26, after the rebuild:
+#   README.md links the internship report, a new file in report/.
+#   .gitattributes and .pre-commit-config.yaml know that one PDF: it is binary, and larger than the limit.
 60de36cea5a5e328426791ad5bb3e48428066b9c37bb1d6a1cec6f5169d869cf  .env.example
-056cfd09e498652715483cd0b0114ebc1c3d2e90b44a63d78fbaaf03134d4616  .gitattributes
+e03691802f7ffed38670f6f7fba0ebe20a7fe4c24a34856d4d687060b86b9ddd  .gitattributes
 5515c9aa0b004e5b56849fa5e7c5c0d4a342c78f3a4c95c4ac1210669511c8de  .gitignore
 788634d61ad00b0bdc6605f03d8775246c4a8966e7e65994e7cd7ed7b9774e2d  .gitleaks.toml
 87e4b3692c732a9846e2aa4bdaf8e66b61866c6937fe03caddbf5b436df1b090  .gitleaksignore
-e6eb8c7a5fca13240b9ede69244e830390ecbc0f46c0a3803fde24c18469586c  .pre-commit-config.yaml
+cdf64d135c46ac62a9f613534e662cfab9277a1275a3ac29d0818296e7aec4f7  .pre-commit-config.yaml
 978b059108a0f61754ebc8b69c92e3233ccb584a65138fdbb84adf97a82dd8f4  Makefile
-68581241a67477c5ad94c0dde5598fc5656d37e2dd891a00dde8f3ae30c9007d  README.md
+ab3887d07b8b470940b84e56d2eb45c3219b2a9efecd2a7a3997eea799a72423  README.md
 f07907b5e08a01042ba44bce8e9d2d90418a3584727e63779233030129f98f01  ansible/ansible.cfg
 433acc713486c86f06887f7466a5865e33e0a2d400493da04effdc3f9a62d706  ansible/inventory/inventory.ini
 6f0b6581952990d6a786529d81beb809580d570188769a1837960cd3fa3d33de  ansible/playbook.yml

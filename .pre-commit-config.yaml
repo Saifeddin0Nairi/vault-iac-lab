@@ -24,6 +24,8 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: ["--maxkb=512"]
+        # The internship report is 1.8 MB. The limit stays for every other file.
+        exclude: '^report/Rapport_Summer_internship_2026\.pdf$'
       - id: check-yaml
       - id: check-json
       - id: check-executables-have-shebangs

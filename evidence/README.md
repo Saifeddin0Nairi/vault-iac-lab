@@ -20,6 +20,8 @@ The commands are those of [`tools/lab.sh`](../tools/lab.sh), in the same order.
 
 ## The figures of the report
 
+The screenshots of [the internship report](../report/Rapport_Summer_internship_2026.pdf), taken again on this computer.
+
 **Figure 4.1.** The tools on the machine that runs the lab
 
 ![Figure 4.1: The tools on the machine that runs the lab](screens/figure-4.1.png)
